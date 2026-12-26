@@ -9,7 +9,13 @@ It needs to be served over http (double-clicking index.html won't load the model
     npx serve .        # then open the printed URL
 
 ## Files
-- `index.html` – the whole app (HTML + CSS + one JS module).
+- `index.html`, `styles.css` – the page and its look.
+- `config.js` – settings for a website that embeds the viewer.
+- `src/app.js` – everything that touches the page or the live scene.
+- `src/state/` – settings, presets, undo, projects, looks in PNGs and autosave.
+- `src/engine/` – the signal chain, the classic look, materials and export timing.
+- `src/io/` – GIF, video, PNG notes, palettes, zip and .gltf packing.
+- `tests/` – run with `npm test` (needs Node 22, installs nothing).
 - `assets/dreamwave-studio.svg` – original logo.
 - `model.glb` – the sample character (Glitter), loaded on start and by "Sample character".
 - `vendor/three/` – three.js r170, only the 11 files this app imports, with its MIT license.
@@ -17,12 +23,12 @@ It needs to be served over http (double-clicking index.html won't load the model
 - `assets/icon-32.png`, `assets/icon-180.png` – favicon and home-screen icon, resized from `DreamwaveIcon.png`.
 - `.gitignore` – keeps `.DS_Store`, `Icon`, `.claude/`, `review/` and the duplicate root logo out of a repo.
 
-There is no build step and no dependencies to install. Edit `index.html`, reload the page.
+There is no build step and no dependencies to install. Edit a file, reload the page.
 
 ## Working on the code
-`index.html` is one file: the styles, the markup and a single ES module, in that order. The module is
-long, so it is cut into labelled sections — search for a banner like `/* ---------- model ---------- */`
-to jump to one. A map of all the sections sits at the top of the module.
+`src/app.js` is cut into labelled sections: search for a banner like `/* ---------- model ---------- */`
+to jump to one. A map of the sections and modules sits at the top. Code that needs no page or GPU lives
+in its own module, so the tests can run it directly.
 
 Two ideas carry most of the design:
 
@@ -36,11 +42,15 @@ Where to make common changes:
 
 | To do this | Go here |
 | --- | --- |
-| Add or retune a preset (VHS, PS1, …) | `PRESETS` in the *settings* section |
-| Add a slider, toggle or dropdown | add one entry to `SCHEMA`, then read it in `applyAll` |
-| Change the retro look itself | the fragment shader in *renderer & scene* |
+| Add or retune a preset (VHS, PS1, …) | `PRESETS` in `src/state/settings.js` |
+| Add a signal chain combination | `COMBOS` in `src/state/settings.js` |
+| Add a machine, tape or screen | `src/engine/devices.js`, then its branch in `signal-chain.js` |
+| Add something a project should remember | `describe` and `resolve` in `src/state/project.js`, and `snapshotProject` in `src/app.js` (a new `SCHEMA` entry needs nothing; a scene setting needs its range or choices listed at the top of `project.js`) |
+| Move a control to another tab | the `page-look`, `page-model` and `page-scene` blocks in `index.html` |
+| Add a slider, toggle or dropdown | add one entry to `SCHEMA` in `src/state/settings.js`, then read it in `applyAll` |
+| Change the look itself | `src/engine/signal-chain.js` (`classic-look.js` is V1, kept as it was) |
 | Change how models are posed or oriented | *model* |
-| Change PNG / GIF / video output | *export rendering*, and *GIF encoder* for the encoder |
+| Change PNG / GIF / video output | *export rendering*, and the encoders in `src/io/` |
 
 ## Privacy and hosting
 The page makes no third-party requests: three.js and VT323 are served from `vendor/`, so there is
@@ -48,13 +58,17 @@ no CDN or font host to log visitors, and the app works offline once loaded. To m
 three.js, replace `vendor/three/` and keep the import map in `index.html` pointing at it.
 
 A `Content-Security-Policy` meta tag limits the page to its own origin plus `blob:`/`data:` for the
-user's files and the canvas. Scripts and styles still need `'unsafe-inline'` because they live inside
-`index.html`, so the tag's real value is the network restriction, not script control. `frame-ancestors`
+user's files and the canvas. No inline scripts or styles are allowed; the one exception is the import
+map, by its hash. If you edit the import map, `npm test` prints the new hash to paste in. `frame-ancestors`
 is omitted on purpose: it is ignored in a meta tag and only works as a real HTTP header, so add it at
 the host if you want to stop other sites from framing the studio.
 
 The site is hosted on GitHub Pages at https://rehsari.github.io/dreamwave-studio/ and the link-preview
 tags (`og:url`, `og:image`, `twitter:image`) point there. If the site moves, update them in `index.html`.
+
+Autosave stores the model and images in the visitor's own browser, so on a shared computer the next
+person to open the page sees them. Clearing the site's data removes them. A browser may also clear them
+itself when space runs low, so anything that matters should be saved as a project file.
 
 Dropped models never reach the network. A `.gltf`, `.obj` or `.mtl` can reference an absolute URL,
 which would hand the visitor's IP address to that host, so only files dropped alongside the model are
@@ -93,7 +107,18 @@ served to the loaders; anything else is skipped, logged to the console and left 
   These are tool-selection and numeric-command shortcuts, not Blender's free-mouse modal transforms.
 - **Materials:** every material is converted to an unlit flat material (texture or color) or a stepped
   toon material. Models without textures switch to toon automatically.
-- **Look:** the scene renders into a low-resolution render target (nearest filtering), then one
+- **Signal chain (V2):** the picture passes through three stages in the order it really travelled.
+  The *machine* (PS1, Game Boy, clean 480p) draws at its own fixed resolution and color depth. The
+  *tape* (none, composite, VHS) smears color, shifts lines and drops out; **Copied** really replays the
+  tape stage that many times. The *screen* (flat, CRT, handheld LCD) does the enlarging, by whole
+  pixels except on a CRT, which has no pixel grid. The PLAY text is drawn before the tape stage, so it
+  wears with the picture and is in every export. Tape motion repeats exactly over an exported loop.
+- **Stand out from background:** keeps the model readable when a floor or image behind it lands on the same
+  few tones. The scene is drawn once more without the model to find its exact pixels; the ground behind it
+  is then calmed, moved away from the model's brightness and given a one-pixel dark outline
+  (`src/engine/separate.js`). The model's own pixels never change. It runs before either look, so both
+  get it, and is skipped at 0 or over a plain color. Handheld, Game Boy and ASCII start with it on.
+- **Classic look (V1):** the scene renders into a low-resolution render target (nearest filtering), then one
   full-screen shader adds line jitter + rolling tracking band, red/cyan split, YIQ chroma bleed,
   saturation/contrast, posterize with 4×4 Bayer dither, scanlines, grain and vignette.
   PS1 vertex wobble snaps vertices to a screen grid (injected with onBeforeCompile).
@@ -101,8 +126,9 @@ served to the loaders; anything else is skipped, logged to the console and left 
   Set `fixedScale: false` in the viewer configuration to keep the effect at a constant pixel size instead.
 - **Exports:** PNG (1080/2048/720 px tall, optional transparent background), GIF (built-in encoder:
   per-frame median-cut palette + LZW, frames rendered deterministically so the loop is seamless:
-  one full turn and/or whole animation cycles), video (MediaRecorder on the canvas, MP4 where
-  supported, otherwise WebM; recorded in real time for one loop).
+  one full turn and/or whole animation cycles), video (30 fps H.264 in an MP4, drawn and encoded frame
+  by frame with WebCodecs at the chosen shape and height). A browser that can't encode that way records
+  the viewer live instead, at the viewer's own size.
   Inside Claude, saving goes through the platform's downloads capability; elsewhere it's a normal download.
 - **Styles:** presets VHS, PS1, Game Boy, Arcade, Comic, ASCII, Glitter (the default), Clean.
   Palettes (Game Boy, 4-gray, 1-bit, CGA, PICO-8, or imported .hex/.txt/.gpl/image) matched by color or
@@ -117,16 +143,36 @@ served to the loaders; anything else is skipped, logged to the console and left 
   The floor supports off / grid / checker / image and a soft contact shadow that follows placement.
   **Ground tile size** ranges from 0.1× to 10×; larger values enlarge each tile while preserving
   the image's aspect ratio. Backdrop and floor render inside the scene, so effects apply to them.
+- **Autosave:** the project on screen (model files, images, settings, camera and export options) is kept
+  in the browser's IndexedDB about a second after each change, and comes back when the page opens.
+  Undo history does not. The project before it is kept too: loading another model, starting a new
+  project or working in a second tab sets the current one aside, and **Reopen** in the Model tab brings
+  it back. If the page dies while reopening a project, the next visit starts fresh and offers it there.
+  An embedded viewer neither saves nor restores anything.
+- **Project files:** **Save** (<kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>S</kbd>) downloads a `.dreamwave` file, and
+  **Open** or a drop reads it back. It is an uncompressed zip with a `project.json` and the original
+  files, so renaming it to `.zip` gets them out again. Only the files the model really used are kept.
+  Settings are checked one by one on the way in (`cleanSettings`), since a project may come from someone
+  else. If a change would make older versions misread a file, raise `FORMAT` in `src/state/project.js`.
+- **Looks in PNGs:** an exported PNG carries its look as a text note (an `iTXt` chunk named
+  `DreamWave_Studio`), and opening or dropping that PNG applies it. The note holds the `LOOK_KEYS`
+  settings only: nothing about the model, its files or the person. Settings are checked on the way in,
+  as for projects. **Keep the look inside the PNG** in the export options turns it off. Most social sites
+  and chat apps re-encode pictures and drop the note, so send the file itself. A saved PNG can still be a
+  backdrop through the **Backdrop image** button.
 - **My looks:** saved to localStorage (older saved looks are migrated automatically), including ground tile size, backdrop mode and sky rotation.
-  Image files must be reselected after a reload. Looks do not change model position.
-  The collapsed **Advanced** section contains "Copy viewer configuration", which outputs a
-  VIEWER_CONFIG block (including position) for websites running this viewer; it does not include model or image files.
-- **Interface:** classic gray desktop controls, beveled buttons and an inset viewport. The existing control order and responsive side-panel / bottom-panel layout are preserved.
+  A look never holds the image files themselves; projects do. Looks do not change model position.
+  The **Embed on a website** section of the Scene tab contains "Copy viewer configuration", which outputs a
+  VIEWER_CONFIG block for `config.js` (including position) for websites running this viewer; it does not include model or image files.
+- **Interface:** classic gray desktop controls, beveled buttons and an inset viewport. The panel has a
+  toolbar, three tabs (Look, Model, Scene) and an export strip that stays in view on every tab. Detailed
+  groups such as Pixels, Tape and Transform start closed. On small screens the panel sits below the
+  viewer, and opening the export options covers the page until you close them.
 
 ## License
 Two licenses, in `LICENSE`:
 
-- **Code** (`index.html` and everything else) — MIT. Do what you like with it.
+- **Code** (everything except the artwork) — MIT. Do what you like with it.
 - **Artwork** (`model.glb`, the logo, the icons) — CC BY-NC 4.0. Free to use, remix and share with
   credit, but not for anything commercial. The character "Glitter", the logo and the icon were made
   by Rafael C Sanchez and belong to him.
@@ -135,10 +181,8 @@ Renders you make from your own models are yours.
 
 ## Ideas for next steps
 - Save / reopen a complete project (model, images, camera, transforms and effects)
-- Undo / redo for scene edits
 - Camera angle and output-size presets
 - Share links (settings encoded in the URL hash)
 - Sprite-sheet export (8 directions) for game developers
 - Background video, lighting controls, camera angle presets
-- Draw the tape overlay text into exports
 - Hosted embeds (needs storage, accounts, moderation)
