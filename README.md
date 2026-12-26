@@ -105,6 +105,12 @@ served to the loaders; anything else is skipped, logged to the console and left 
   Enter commits a typed command; Escape cancels the current command or handle drag, and a second
   Escape returns to Orbit. Shortcuts are inactive while typing in form fields or exporting.
   These are tool-selection and numeric-command shortcuts, not Blender's free-mouse modal transforms.
+- **Accessibility:** the viewer can be focused: arrow keys orbit, <kbd>+</kbd>/<kbd>-</kbd> zoom,
+  <kbd>Home</kbd> resets the camera and <kbd>Space</kbd> plays or pauses, on websites that embed it too.
+  Messages, load errors and export progress are read out through one hidden status line (`say()`), and
+  focus returns to the export button afterwards. If the system asks for reduced motion, the studio starts
+  paused with the grain and tape noise held still until Play is pressed, and an embedded viewer gets a
+  Play button. Exports are never affected.
 - **Materials:** every material is converted to an unlit flat material (texture or color) or a stepped
   toon material. Models without textures switch to toon automatically.
 - **Signal chain (V2):** the picture passes through three stages in the order it really travelled.

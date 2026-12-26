@@ -29,17 +29,19 @@
 </head>
 <body>
 <div class="app" id="app">
-  <div class="stage" id="stage">
+  <main class="stage" id="stage">
     <div class="osd" id="osd" aria-hidden="true">
       <div class="tl"><span id="osdMode">PLAY ▶</span></div>
       <div class="tr">SP</div>
       <div class="bl" id="osdTime">0:00:00</div>
     </div>
-    <div class="status" id="status" role="status">LOADING TAPE…</div>
+    <div class="status" id="status">LOADING TAPE…</div>
     <div class="drop" id="drop" hidden>DROP YOUR MODEL<br>.GLB · .GLTF · .FBX · .OBJ<br><small>OR A PROJECT, A BACKDROP IMAGE,<br>OR A PNG SAVED HERE, FOR ITS LOOK</small></div>
     <div class="busy" id="busy" hidden></div>
     <button class="rackToggle" id="rackToggle" type="button" aria-controls="rack">Controls</button>
-  </div>
+    <button class="rackToggle" id="b-embed-pause" type="button" hidden>Play</button>
+    <p id="viewer-keys" hidden>Arrow keys orbit, plus and minus zoom, Home resets the camera, Space plays or pauses.</p>
+  </main>
 
   <aside class="rack" id="rack" aria-label="Studio controls">
     <header>
@@ -107,7 +109,7 @@
         <fieldset>
           <legend>Animation</legend>
           <div class="row"><label for="c-anim">Animation</label><select id="c-anim"></select></div>
-          <div class="row"><label for="c-speed">Animation speed</label><output id="c-speed-o"></output><input type="range" id="c-speed" min="0.25" max="2" step="0.05"></div>
+          <div class="row"><label for="c-speed">Animation speed</label><output aria-live="off" id="c-speed-o"></output><input type="range" id="c-speed" min="0.25" max="2" step="0.05"></div>
         </fieldset>
         <fieldset>
           <legend>Orientation</legend>
@@ -152,7 +154,8 @@
         </details>
         <details class="group keys-only">
           <summary>Shortcuts</summary>
-          <div class="group-body"><p class="hint"><kbd>Space</kbd> pause, <kbd>H</kbd> hide panel, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>S</kbd> save project, <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move, rotate, scale.</p></div>
+          <div class="group-body"><p class="hint"><kbd>Space</kbd> pause, <kbd>H</kbd> hide panel, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>S</kbd> save project, <kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd> move, rotate, scale.</p>
+            <p class="hint">With the viewer focused: arrow keys orbit, <kbd>+</kbd> <kbd>−</kbd> zoom, <kbd>Home</kbd> reset the camera.</p></div>
         </details>
       </div>
 
@@ -170,7 +173,7 @@
             <select id="c-bgmode"><option value="color">Color</option><option value="image">Flat image</option><option value="sky">Panoramic sky</option></select></div>
           <div class="row"><label for="c-bg">Backdrop color</label><input type="color" id="c-bg"></div>
       <div class="scene-options" id="sky-options" hidden>
-        <div class="row"><label for="c-skyrotation">Sky rotation</label><output id="c-skyrotation-o">0°</output><input type="range" id="c-skyrotation" min="-180" max="180" step="1" value="0"></div>
+        <div class="row"><label for="c-skyrotation">Sky rotation</label><output aria-live="off" id="c-skyrotation-o">0°</output><input type="range" id="c-skyrotation" min="-180" max="180" step="1" value="0"></div>
         <p class="hint" id="sky-info">Choose a 2:1 equirectangular panorama using Backdrop image. The sky surrounds the scene as you orbit.</p>
       </div>
       <p class="hint" id="bg-image-name" hidden></p>
@@ -182,7 +185,7 @@
         <select id="c-floor"><option value="off">Off</option><option value="grid">Grid</option><option value="checker">Checker</option><option value="image">Image</option></select></div>
       <div class="row"><label for="c-floorcolor">Floor color</label><input type="color" id="c-floorcolor"></div>
       <div class="scene-options" id="floor-options" hidden>
-        <div class="row"><label for="c-tilesize">Ground tile size</label><output id="c-tilesize-o">1×</output><input type="range" id="c-tilesize" min="0.1" max="10" step="0.1" value="1"></div>
+        <div class="row"><label for="c-tilesize">Ground tile size</label><output aria-live="off" id="c-tilesize-o">1×</output><input type="range" id="c-tilesize" min="0.1" max="10" step="0.1" value="1"></div>
         <p class="hint">Larger values make each tile bigger. Image proportions stay the same.</p>
       </div>
           <div class="btns"><button class="btn" type="button" id="b-floorimg">Floor image…</button><input type="file" id="floorfile" accept="image/*" hidden></div>
@@ -224,6 +227,7 @@
   </aside>
 </div>
 <div class="toast" id="toast" hidden></div>
+<div class="spoken" id="spoken" role="status"></div>
 
 <script src="config.js"></script>
 <script src="src/local-file-help.js"></script>

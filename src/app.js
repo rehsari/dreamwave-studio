@@ -39,6 +39,7 @@ import { machineOf, fitMachine } from './engine/devices.js';
 import { timecode } from './engine/overlay.js';
 import { VIDEO_FPS, loopLength, frameCount, gifDelays } from './engine/timeline.js';
 import { createClassicLook } from './engine/classic-look.js';
+import { orbitByKey } from './engine/orbit-keys.js';
 import { Separation } from './engine/separate.js';
 import { snapUniforms, addSnap, convertMaterial, DEAD_URL } from './engine/materials.js';
 import { PRESETS, PALETTES, SCENE_DEFAULTS, CHAIN_DEFAULTS, COMBOS, SCHEMA, LOOK_KEYS, fmtNum } from './state/settings.js';
@@ -70,6 +71,10 @@ try {
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 stage.prepend(renderer.domElement);
+renderer.domElement.tabIndex = 0;
+renderer.domElement.setAttribute('role', 'application');   // so a screen reader passes the arrow keys through
+renderer.domElement.setAttribute('aria-label', '3D viewer');
+renderer.domElement.setAttribute('aria-describedby', 'viewer-keys');
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(S.bg);
@@ -146,7 +151,9 @@ let projectId = store.newId(), projectName = 'Glitter', unsaved = false, keeping
 const copyOf = async (f) => new File([await f.arrayBuffer()], f.name, { type: f.type });
 // Model and floor textures are tracked separately: unloading a model must not dispose the floor's.
 const modelTextures = new Set(), floorTextures = new Set();
-let paused = false;
+// Someone who asked their system for less motion starts on a still picture and presses Play for more.
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let paused = lessMotion.matches;
 // Pause is a transport control, so it stops the turntable as well as the animation. Without this
 // the model keeps orbiting while paused and the button looks like it did nothing.
 const syncAutoRotate = () => { controls.autoRotate = !paused && !!S.autorotate && !isEditing(); };
@@ -440,6 +447,7 @@ function showError(msg, err) {
   const b = document.createElement('div'); b.textContent = String((err && err.message) || err || '').slice(0, 220);
   b.style.cssText = 'font: 12px ui-monospace, Menlo, monospace; color: var(--dim); margin-top: 10px; max-width: 46ch;';
   $('status').append(a, b);
+  say(msg[0] + msg.slice(1).toLowerCase() + ' ' + b.textContent);
 }
 
 // Why a model came out flat is the one thing worth saying plainly, and the two reasons need
@@ -571,6 +579,7 @@ async function readModel(source, opened) {
     $('b-sample').disabled = isSample;
     $('b-sample').textContent = isSample ? 'Sample loaded' : 'Sample character';
     projectName = opened ? opened.name : isSample ? 'Glitter' : label.replace(/\.[^.]+$/, '');
+    renderer.domElement.setAttribute('aria-label', '3D viewer showing ' + projectName);
     if (opened) { applyAll(); opened.view(); }
     syncUI();
     if (!isSample) {
@@ -704,7 +713,7 @@ for (const grp of SCHEMA) {
       el.innerHTML = `<label for="${id}">${it.label}</label><select id="${id}">${it.options.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
     } else {
       el = document.createElement('div'); el.className = 'row';
-      el.innerHTML = `<label for="${id}">${it.label}</label><output for="${id}" id="${id}-o"></output><input type="range" id="${id}" min="${it.min}" max="${it.max}" step="${it.step}">`;
+      el.innerHTML = `<label for="${id}">${it.label}</label><output aria-live="off" for="${id}" id="${id}-o"></output><input type="range" id="${id}" min="${it.min}" max="${it.max}" step="${it.step}">`;
     }
     el.dataset.key = it.key;
     fs.appendChild(el);
@@ -784,10 +793,17 @@ $('c-bg').addEventListener('input', e => { S.bg = e.target.value; applyAll(); })
 $('b-flip').addEventListener('click', () => { S.flipX = !S.flipX; orient(); });
 $('b-turn').addEventListener('click', () => { S.turnY = !S.turnY; orient(); });
 $('b-reset').addEventListener('click', () => { frame(); touch(); });
-const setPaused = (p) => { paused = p; syncAutoRotate(); $('b-pause').textContent = p ? 'Play' : 'Pause'; $('osdMode').textContent = p ? 'PAUSE ❚❚' : 'PLAY ▶'; };
+const setPaused = (p) => { paused = p; syncAutoRotate(); $('b-pause').textContent = p ? 'Play' : 'Pause'; $('osdMode').textContent = p ? 'PAUSE ❚❚' : 'PLAY ▶'; $('b-embed-pause').textContent = $('b-pause').textContent; };
+setPaused(paused);
+// A website viewer has no panel, so this is the only way to start it with a mouse.
+$('b-embed-pause').hidden = !(EMBED && lessMotion.matches);
+$('b-embed-pause').addEventListener('click', () => setPaused(!paused));
+lessMotion.addEventListener('change', () => { if (lessMotion.matches) setPaused(true); $('b-embed-pause').hidden = !(EMBED && lessMotion.matches); });
 $('b-pause').addEventListener('click', () => setPaused(!paused));
 
-function toast(msg, ms = 1800) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
+// Says something through a screen reader. Emptying the text first makes a repeated message count as new.
+function say(msg) { const s = $('spoken'); s.textContent = ''; clearTimeout(say.t); say.t = setTimeout(() => s.textContent = msg, 60); }
+function toast(msg, ms = 1800) { say(msg); const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
 $('b-copy').addEventListener('click', () => {
   const keep = { ...S }; delete keep.preset; delete keep.speed;
   const code = `window.VIEWER_CONFIG = ${JSON.stringify({ showPanel: false, model: 'model.glb', settings: keep }, null, 2)};`;
@@ -828,7 +844,10 @@ for (const id of ['x-shape', 'x-size', 'x-transp']) $(id).addEventListener('chan
 updateExportSummary();
 
 const rack = $('rack'), rackToggle = $('rackToggle');
-function setRack(open) { rack.hidden = !open; rackToggle.textContent = open ? 'Hide' : 'Controls'; rackToggle.setAttribute('aria-expanded', String(open)); requestAnimationFrame(resize); }
+function setRack(open) {
+  if (!open && rack.contains(document.activeElement)) rackToggle.focus();   // hiding the panel must not lose your place
+  rack.hidden = !open; rackToggle.textContent = open ? 'Hide' : 'Controls'; rackToggle.setAttribute('aria-label', open ? 'Hide controls' : 'Controls'); rackToggle.setAttribute('aria-expanded', String(open)); requestAnimationFrame(resize);
+}
 rackToggle.addEventListener('click', () => { if (!exporting && !recording) setRack(rack.hidden); });
 window.addEventListener('keydown', (e) => {
   if (EMBED || exporting || recording) return;
@@ -847,7 +866,7 @@ window.addEventListener('keydown', (e) => {
   // activates a button or opens a list, so leave it alone there.
   const spaceTarget = e.target.closest && e.target.closest('input, select, textarea, button, summary, a, [contenteditable="true"]');
   if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && (!spaceTarget || spaceTarget.type === 'range')) {
-    e.preventDefault(); setPaused(!paused); return;
+    e.preventDefault(); setPaused(!paused); say(paused ? 'Paused' : 'Playing'); return;
   }
   if (e.target.closest && e.target.closest('input, select, textarea, [contenteditable="true"]')) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -880,6 +899,15 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'h' || e.key === 'H') { if (CFG.showPanel !== false) setRack(rack.hidden); }
+});
+renderer.domElement.addEventListener('keydown', (e) => {
+  if (exporting || recording || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (EMBED && e.code === 'Space') { e.preventDefault(); if (!e.repeat) { setPaused(!paused); say(paused ? 'Paused' : 'Playing'); } return; }
+  if (!model || keyboardTransform || transform.dragging) return;   // there, minus belongs to the amount being typed
+  if (e.key === 'Home') { e.preventDefault(); frame(); touch(); return; }
+  const to = orbitByKey(e.key, camera.position.toArray(), controls.target.toArray(), controls.minDistance, controls.maxDistance);
+  if (!to) return;
+  e.preventDefault(); camera.position.fromArray(to); controls.update(); touch();
 });
 if (CFG.showPanel === false) { rack.hidden = true; rackToggle.hidden = true; }
 else setRack(true);
@@ -976,7 +1004,21 @@ async function saveFile(filename, blob) {
 
 /* ---------- export rendering ---------- */
 let exporting = false, recording = null;
-const busy = (msg) => { $('busy').hidden = !msg; if (msg) $('busy').textContent = msg; };
+const busy = (msg) => {
+  $('busy').hidden = !msg; if (msg) $('busy').textContent = msg;
+  // Every percent would be noise, so a long export is read out at the start and each quarter.
+  const quarter = msg ? Math.floor((parseInt((/\d+(?=%)/.exec(msg) || [0])[0], 10)) / 25) : -1;
+  if (quarter > busy.quarter && quarter < 4) say(msg[0] + msg.slice(1, 9).toLowerCase() + msg.slice(9).replace(/\s*(\d+%|…)$/, '') + (quarter ? `, ${quarter * 25}%` : ''));
+  busy.quarter = quarter;
+};
+busy.quarter = -1;
+// An inert panel drops keyboard focus, so exports hand it back to the button that started them.
+let focusBefore = null;
+function lockPanel(on) {
+  if (on) focusBefore = rack.contains(document.activeElement) ? document.activeElement : null;
+  rack.inert = on;
+  if (!on && focusBefore) { focusBefore.focus({ preventScroll: true }); focusBefore = null; }
+}
 const nextFrame = () => new Promise(r => setTimeout(r, 0));
 function exportDims(heightPx) {
   const shape = $('x-shape').value;
@@ -987,7 +1029,7 @@ function exportDims(heightPx) {
 function beginExport(w, h, transparent) {
   exporting = true;
   beginSpin();
-  transform.enabled = false; $('rack').inert = true;
+  transform.enabled = false; lockPanel(true);
   renderer.setPixelRatio(1); renderer.setSize(w, h, false);
   W = w; H = h; camera.aspect = w / h; camera.updateProjectionMatrix(); applyPixel();
   if (transparent) { scene.background = null; renderer.setClearColor(0x000000, 0); post.uniforms.transparent.value = 1; }
@@ -996,7 +1038,7 @@ function endExport() {
   renderer.setClearColor(0x000000, 1); post.uniforms.transparent.value = 0; applyBackground();
   endSpin();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); resize();
-  exporting = false; transform.enabled = isEditing(); $('rack').inert = false; busy('');
+  exporting = false; transform.enabled = isEditing(); lockPanel(false); busy('');
 }
 function renderNow(includeEditor = true) {
   if (scene.fog) {
@@ -1127,7 +1169,7 @@ function recordLive() {
     if (stream) stream.getTracks().forEach(t => t.stop());
     recording = null;
     transform.enabled = isEditing(); controls.enabled = true; syncAutoRotate();
-    $('rack').inert = false;
+    lockPanel(false);
     $('b-vid').textContent = 'Save video';
     endSpin();
     resize();
@@ -1149,7 +1191,7 @@ function recordLive() {
     };
     recording = { rec, plan, start: performance.now() };
     beginSpin();
-    transform.enabled = false; controls.enabled = false; controls.autoRotate = false; $('rack').inert = true;
+    transform.enabled = false; controls.enabled = false; controls.autoRotate = false; lockPanel(true); say('Recording video');
     $('b-vid').textContent = 'Recording…';
     // No timeslice: asking for periodic chunks makes Chrome leave the mfra fragment index out of
     // the MP4. Browsers play it anyway, but QuickTime and anything else built on AVFoundation
@@ -1404,7 +1446,7 @@ function renderLooks() {
     const a = document.createElement('button'); a.type = 'button'; a.textContent = lk.name;
     a.addEventListener('click', () => { Object.assign(S, { engine: 'classic', separate: 0 }, lk.s); normalizeSceneImages(); S.preset = 'custom'; applyAll(); buildFloor(); syncUI(); });
     const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Delete ' + lk.name);
-    x.addEventListener('click', () => { const l = readLooks(); l.splice(i, 1); writeLooks(l); renderLooks(); });
+    x.addEventListener('click', () => { const l = readLooks(); l.splice(i, 1); writeLooks(l); renderLooks(); $('b-savelook').focus(); say('Deleted ' + lk.name); });
     wrap.append(a, x); el.appendChild(wrap);
   });
 }
@@ -1426,8 +1468,9 @@ function loop() {
   if (!onScreen || document.hidden) return;
   if (!paused) { mixer && mixer.update(dt); tapeTime += dt; }
   osd.time = tapeTime; osd.paused = paused;
-  post.uniforms.time.value += dt;
-  chainClock.t += dt; chainClock.loop = 0;
+  // Grain and tape noise keep moving on a paused tape, unless less motion was asked for.
+  if (!(paused && lessMotion.matches)) { post.uniforms.time.value += dt; chainClock.t += dt; }
+  chainClock.loop = 0;
   controls.update();
   renderNow();
   $('osdTime').textContent = timecode(tapeTime);
@@ -1627,6 +1670,7 @@ resize(); applyAll(); syncUI(); updateExportInfo();
 loop();
 const restored = !EMBED && await restore();
 if (restored || await loadModel(SAMPLE)) renderNow();
+if (!EMBED && lessMotion.matches && model) toast('Paused, because your system asks for less motion. Press Play to start.', 6000);
 if (!EMBED) {
   startKeeping();
   if (restored === 'late') { unsaved = true; keepNow(); }   // move the closing note into the database

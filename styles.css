@@ -81,6 +81,13 @@ legend { font-size: 12px; font-weight: 700; color: var(--fg); padding: 0 5px; }
 .btn.primary { font-weight: 700; outline: 1px solid #404040; outline-offset: 1px; }
 .btn:disabled { color: #696969; text-shadow: 1px 1px #fff; cursor: default; }
 button:focus-visible, select:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible { outline: 1px dashed var(--accent); outline-offset: 3px; }
+/* Over the picture the ring is navy with white dashes, so it shows on light and dark scenes alike. */
+.rackToggle:focus-visible { outline-offset: -6px; }
+.stage canvas:focus { outline: none; }
+.stage canvas:focus-visible { outline: 4px solid var(--accent); outline-offset: -8px; }
+.stage:has(canvas:focus-visible)::after { outline: 2px dashed #fff; outline-offset: -7px; }
+/* Read out by screen readers, never seen. */
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 8px; }
 .row label { font-size: 12px; line-height: 1.4; }
@@ -91,7 +98,7 @@ input[type=range]::-webkit-slider-runnable-track { height: 4px; background: #999
 input[type=range]::-moz-range-track { height: 4px; background: #999; box-shadow: inset 1px 1px #606060, 1px 1px #fff; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 22px; margin-top: -9px; background: var(--bg); border: 0; border-radius: 0; box-shadow: var(--raised); }
 input[type=range]::-moz-range-thumb { width: 12px; height: 22px; background: var(--bg); border: 0; border-radius: 0; box-shadow: var(--raised); }
-.toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; font-size: 12px; line-height: 1.4; min-height: 22px; }
+.toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; font-size: 12px; line-height: 1.4; min-height: 24px; }
 .toggle input { appearance: none; -webkit-appearance: none; width: 17px; height: 17px; border: 0; border-radius: 0; position: relative; margin: 0; background: #fff; box-shadow: var(--sunken); cursor: pointer; flex: none; }
 .toggle input:checked::after { content: ""; position: absolute; left: 5px; top: 3px; width: 4px; height: 7px; border: solid #202020; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 select, input[type=color] { font: 400 11px var(--font-ui); color: var(--fg); background: #fff; border: 0; box-shadow: var(--sunken); padding: 6px; border-radius: 0; max-width: 158px; min-width: 0; }
