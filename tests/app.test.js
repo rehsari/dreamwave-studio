@@ -87,6 +87,13 @@ test('every tab opens a real page, and exporting never depends on which one is o
   assert.equal(new Set(ids).size, ids.length, 'ids are unique');
 });
 
+test('every look in the list has a button that finds it, and is listed once', () => {
+  const html = read('index.html'), of = (k) => [...html.matchAll(new RegExp(`data-${k}="([^"]+)"`, 'g'))].map(m => m[1]).sort();
+  assert.deepEqual(of('combo'), Object.keys(COMBOS).sort());
+  // The first Game Boy effect gave its button to the pocket-screen one; old projects still use it.
+  assert.deepEqual([...of('preset'), 'gameboy'].sort(), Object.keys(PRESETS).sort());
+});
+
 test('work from before subject separation existed keeps its picture', () => {
   const old = { ...DEFAULTS, ...PRESETS.gameboy, preset: 'gameboy' }; delete old.separate;
   assert.equal(cleanSettings(old).separate, 0, 'older projects');

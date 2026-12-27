@@ -35,6 +35,14 @@ export function createHistory(S, { restore, changed, delay = 450 }) {
     stack = [snapshot(S)]; at = 0;
     notify();
   }
+  // Something the snapshots refer to was renumbered; edit(snapshot) puts each of them right.
+  // Steps that no longer differ are dropped, so undo never seems to do nothing.
+  function revise(edit) {
+    push(); stack.forEach(edit);
+    let kept = -1, now = 0;
+    stack = stack.filter((s, i) => { const keep = !i || !same(stack[i - 1], s); if (keep) kept++; if (i === at) now = kept; return keep; });
+    at = now; notify();
+  }
   function travel(step) {
     push();                                 // commit any pending edit before moving
     const next = at + step;
@@ -45,5 +53,5 @@ export function createHistory(S, { restore, changed, delay = 450 }) {
     return true;
   }
   notify();
-  return { push, markChange, reset, travel };
+  return { push, markChange, reset, revise, travel };
 }

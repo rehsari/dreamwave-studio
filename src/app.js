@@ -11,9 +11,14 @@
     engine/overlay.js      the PLAY text the chain draws into the picture
     engine/timeline.js     loop length and frame timing for exports
     engine/classic-look.js the V1 look in one shader, kept as it was
+    engine/sprite.js       the Handheld look: the model redrawn as a small flat-colored sprite
+    engine/sprite-colors.js  its palettes, and how a model's own colors become one
+    engine/model-study.js  the round form and main colors it reads from a model
+    engine/retarget.js     puts an animation from another file onto the model
+    engine/body.js         which body part a bone is, from its name
     engine/separate.js     keeps the model readable on a busy floor or backdrop
     engine/materials.js    flat and toon materials with the PS1 quirks
-    io/                    GIF, video, PNG notes, palettes, zip and .gltf packing
+    io/                    GIF, video, sprite sheets, PNG notes, palettes, zip and .gltf packing
 
   Sections here, by banner: settings, renderer & scene, model, sizing, apply settings, panel,
   files in, saving files, export rendering, palettes, backdrop image, floor, my looks, loop,
@@ -35,22 +40,29 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { SignalChain } from './engine/signal-chain.js';
-import { machineOf, fitMachine } from './engine/devices.js';
+import { machineOf, linesOf, fitMachine } from './engine/devices.js';
 import { timecode } from './engine/overlay.js';
 import { VIDEO_FPS, loopLength, frameCount, gifDelays } from './engine/timeline.js';
 import { createClassicLook } from './engine/classic-look.js';
 import { orbitByKey } from './engine/orbit-keys.js';
+import { SpriteLook, FINER } from './engine/sprite.js';
 import { Separation } from './engine/separate.js';
+import { Blink, findEyes } from './engine/blink.js';
+import { eyesAt } from './engine/eyes.js';
+import { retarget, hasBody, canMove } from './engine/retarget.js';
+import { bodyClips, motionName } from './engine/body.js';
 import { snapUniforms, addSnap, convertMaterial, DEAD_URL } from './engine/materials.js';
 import { PRESETS, PALETTES, SCENE_DEFAULTS, CHAIN_DEFAULTS, COMBOS, SCHEMA, LOOK_KEYS, fmtNum } from './state/settings.js';
 import { createHistory } from './state/history.js';
 import { DEFAULTS, EXTENSION, describe, resolve, packProject, unpackProject, fileName } from './state/project.js';
+import { SPRITE_COLORS } from './engine/sprite-colors.js';
+import { packSheet, fitCells, cleanClips, nextClip, rowsOf, nameTag, MAX_CLIPS } from './io/sheet.js';
 import { putLook, getLook, presetOf } from './state/look.js';
 import * as store from './state/autosave.js';
 import { toGLB, packGLTF, extOf, baseName } from './io/gltf-pack.js';
 import { GifWriter } from './io/gif.js';
 import { pickVideoConfig, encodeVideo } from './io/video.js';
-import { hexToRGB, parsePaletteText } from './io/palette.js';
+import { hexToRGB, parsePaletteText, MAX_COLORS } from './io/palette.js';
 
 const CFG = window.VIEWER_CONFIG;
 const $ = (id) => document.getElementById(id);
@@ -132,7 +144,7 @@ const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, minFil
   depthTexture: new THREE.DepthTexture(2, 2) });
 
 const { material: post, palVecs } = createClassicLook(rt);
-const chain = new SignalChain(), separation = new Separation();
+const chain = new SignalChain(), separation = new Separation(), sprite = new SpriteLook(), blink = new Blink();
 // A plain color needs no help, so only a floor or an image behind the model turns this on.
 const busyBehind = () => S.floor !== 'off' || S.bgMode !== 'color';
 const chainClock = { t: 0, loop: 0 };   // loop is 0 on screen; exports set it so the tape motion closes
@@ -142,10 +154,10 @@ postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post));
 const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
 /* ---------- model ---------- */
-let model = null, mixer = null, actions = [], meshes = [];
+let model = null, mixer = null, actions = [], meshes = [], ownAnims = 0;   // the first ownAnims came with the model
 // The project on screen: the files it is made of, and whether the browser's copy is behind.
 // `keeping` turns on once the page has started, so opening the page alone never counts as work.
-const assets = { model: null, backdrop: null, floor: null };   // model is null for the sample
+const assets = { model: null, backdrop: null, floor: null, eyes: null, motions: [] };   // model is null for the sample, eyes for its own
 let projectId = store.newId(), projectName = 'Glitter', unsaved = false, keeping = false;
 // A copy of its own: the file on disk can be moved, edited or unplugged before the project is saved.
 const copyOf = async (f) => new File([await f.arrayBuffer()], f.name, { type: f.type });
@@ -169,14 +181,16 @@ function prepareMaterials(root) {
     const conv = list.map(m => convertMaterial(m || new THREE.MeshStandardMaterial(), modelTextures));
     o.userData.flat = Array.isArray(o.material) ? conv.map(c => c.flat) : conv[0].flat;
     o.userData.toon = Array.isArray(o.material) ? conv.map(c => c.toon) : conv[0].toon;
+    o.userData.shape = Array.isArray(o.material) ? conv.map(c => c.shape) : conv[0].shape;
     meshes.push(o);
   });
 }
 function disposeModel(root) {
+  blink.clear();
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.geometry && o.geometry.dispose();
-    for (const k of ['material', 'flat', 'toon']) {
+    for (const k of ['material', 'flat', 'toon', 'shape']) {
       const m = k === 'material' ? o.material : o.userData[k];
       (Array.isArray(m) ? m : [m]).forEach(x => x && x.dispose && x.dispose());
     }
@@ -185,19 +199,156 @@ function disposeModel(root) {
   modelTextures.clear();
 }
 
+const spriteOn = () => chainOn() && !!machineOf(S).sprite;
 function applyShading() {
-  for (const m of meshes) m.material = S.shading === 'toon' ? m.userData.toon : m.userData.flat;
+  const toon = S.shading === 'toon' && !spriteOn();   // a sprite brings its own light
+  for (const m of meshes) m.material = toon ? m.userData.toon : m.userData.flat;
 }
 let lastCrisp = null;
 function applyTextureFilter(force) {
   const crisp = chainOn() ? machineOf(S).crisp : S.crisp;
   if (!force && lastCrisp === crisp) return;
   lastCrisp = crisp;
-  for (const t of [...modelTextures, ...floorTextures]) {
-    t.magFilter = crisp ? THREE.NearestFilter : THREE.LinearFilter;
-    t.minFilter = crisp ? THREE.NearestMipmapNearestFilter : THREE.LinearMipmapLinearFilter;
-    t.needsUpdate = true;
+  for (const t of [...modelTextures, ...floorTextures]) filterTexture(t);
+  blink.prepare(renderer, filterTexture);
+}
+function filterTexture(t) {
+  t.magFilter = lastCrisp ? THREE.NearestFilter : THREE.LinearFilter;
+  t.minFilter = lastCrisp ? THREE.NearestMipmapNearestFilter : THREE.LinearMipmapLinearFilter;
+  t.needsUpdate = true;
+}
+
+/* ---------- eyes ---------- */
+let eyeTime = 0;
+const eyesFor = (t, loop) => S.eyes === 'blink' ? eyesAt(t, { stages: blink.stages, every: +S.blinkEvery, loop })
+  : S.eyes === 'shut' ? blink.stages : S.eyes === 'half' ? Math.ceil(blink.stages / 2) : 0;
+// Puts a set of eye pictures on the model. False means they were made for another texture.
+async function putEyes(eyes) {
+  const on = model, img = await loadImage(eyes.file);
+  if (model !== on) return false;
+  const ok = blink.use(eyes, img, modelTextures, meshes.flatMap(m => [m.userData.flat, m.userData.toon].flat()));
+  if (ok) blink.prepare(renderer, filterTexture);
+  return ok;
+}
+async function sampleEyes() {
+  const res = await fetch('assets/glitter-eyes.png');
+  if (!res.ok) throw new Error('No eye pictures for the sample');
+  return { ...SAMPLE_EYES, file: await res.blob() };
+}
+// After a model has loaded: the eyes its project holds, the sample's own, or pictures dropped along
+// with it. A model without any just doesn't blink, so nothing here may stop it from opening.
+async function eyesOnLoad(saved, isSample, loose) {
+  try {
+    if (saved) { if (await putEyes(saved)) assets.eyes = saved; return; }
+    if (isSample) { await putEyes(await sampleEyes()); return; }
+    const pictures = await readable(loose), found = pictures.length ? await findEyes(modelTextures, pictures, 0.05) : null;
+    if (found && await putEyes(found)) assets.eyes = found;
+  } catch (err) { console.warn('No blinking eyes', err); }
+}
+const readable = async (files) => (await Promise.all(files.slice(0, 8).map(f => loadImage(f).catch(() => null)))).filter(Boolean);
+async function addEyes(files) {
+  if (exporting || recording || loadingModel) return;
+  if (!modelTextures.size) { toast('This model has no texture, so there are no eyes to swap'); return; }
+  const on = model;
+  toast('Looking for the eyes\u2026', 20000); await nextFrame();
+  try {
+    const found = await findEyes(modelTextures, await readable(files), 0.4);
+    if (model !== on) return;
+    if (!found) { toast('Those pictures don\u2019t match this model\u2019s texture. Use copies of it where only the eyes are different', 6000); return; }
+    if (!await putEyes(found)) throw new Error('The eyes could not be placed');
+    assets.eyes = found; eyeTime = 0;
+    if (S.eyes === 'open') S.eyes = 'blink';
+    syncUI(); touch();
+    toast(found.stages === 1 ? 'Added 1 eye picture. The model blinks now' : `Added ${found.stages} eye pictures. The model blinks now`);
+  } catch (err) { toast('Couldn\u2019t add those pictures. ' + err.message, 6000); }
+}
+
+// ---- animations from other files. They come after the model's own in `actions`, in the order of
+// assets.motions, which keeps the files themselves: the project redoes the fitting when it opens.
+const animName = (i) => i < 0 ? 'Rest pose' : i < ownAnims ? `Animation ${i + 1}` : assets.motions[i - ownAnims].name;
+async function parseMotions(file) {
+  const manager = new THREE.LoadingManager(); manager.setURLModifier(() => DEAD_URL);    // only the movement matters here
+  const buf = await file.arrayBuffer();
+  const { scene, animations } = extOf(file.name) === 'fbx' ? { scene: new FBXLoader(manager).parse(buf, '') } : await parseGLTF(buf, '', manager);
+  return { scene, clips: bodyClips(animations || scene.animations || []).body };
+}
+// Fits a project's added animations to its model, which must still be in the pose it loaded in.
+async function fitMotions(target, motions) {
+  const files = new Map(), kept = [], added = [];
+  for (const m of motions) {
+    try {
+      if (!files.has(m.file)) files.set(m.file, await parseMotions(m.file));
+      const from = files.get(m.file), clip = from.clips[m.clip] && retarget(from.clips[m.clip], from.scene, target);
+      if (clip) { kept.push(m); added.push(clip); } else console.warn('Animation no longer fits', m.name);
+    } catch (err) { console.warn('Could not read the animation', m.name, err); }
   }
+  return { kept, added };
+}
+function listAnims() {
+  const options = () => [...actions.map((a, i) => new Option(`${animName(i)} \u00b7 ${a.getClip().duration.toFixed(1)}s`, i)), new Option('Rest pose', -1)];
+  $('c-anim').replaceChildren(...options()); $('x-anim').replaceChildren(...options());
+  $('c-anim').value = $('x-anim').value = S.anim;
+}
+// quiet: files that came along with a model, which only deserve a word if they turn out to be useful.
+async function addMotions(files, quiet) {
+  if (exporting || recording || loadingModel || !model) return;
+  files = files.filter(f => ['fbx', 'glb'].includes(extOf(f.name))).slice(0, 24);
+  if (!files.length) { toast('Choose .fbx or .glb files that hold an animation'); return; }
+  if (quiet && !(canMove(model) && hasBody(model))) return;
+  if (!canMove(model)) { toast('This model can\u2019t be animated: no bones are attached to it. In your 3D tool, attach it to a skeleton, or run it through Mixamo first', 7000); return; }
+  if (!hasBody(model)) { toast('Animations from other files need a model with a body: bones for hips, head, arms and legs, with their usual names', 7000); return; }
+  const on = model, count = actions.length, unread = [], still = [], other = []; let known = -1;
+  if (!quiet) toast(files.length > 1 ? 'Reading the animations\u2026' : 'Reading the animation\u2026', 20000);
+  loadingModel = true;                     // nothing else may replace or save the model meanwhile
+  try {
+    const read = [];
+    for (const f of files) {
+      const old = assets.motions.findIndex(m => m.file.name === f.name && m.file.size === f.size);
+      if (old >= 0) { known = ownAnims + old; continue; }
+      await nextFrame();
+      try { const file = await copyOf(f); read.push({ file, ...await parseMotions(file) }); }
+      catch (err) { console.warn(f.name, err); unread.push(f.name); }
+    }
+    if (model !== on) return;
+    const time = mixer.time;
+    actions.forEach(a => a.stop());        // puts every bone back where the file had it
+    for (const { file, scene, clips: found } of read) {
+      if (!found.length) { still.push(file.name); continue; }
+      found.forEach((c, i) => {
+        const clip = retarget(c, scene, model);
+        if (!clip) { if (!other.includes(file.name)) other.push(file.name); return; }
+        assets.motions.push({ file, clip: i, name: motionName(file.name, found, i) }); actions.push(mixer.clipAction(clip));
+      });
+    }
+    if (actions.length === count && known < 0) { playAnim(S.anim, true); restorePose(time); }
+  } finally { loadingModel = false; }
+  const n = actions.length - count, problems = [[unread, 'couldn\u2019t be read'], [still, 'has no body animation in it'], [other, 'is made for a different kind of body']]
+    .filter(([names]) => names.length).map(([names, why]) => `${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ''}: ${names.length > 1 ? why.replace(/^has/, 'have').replace(/^is/, 'are') : why}`);
+  if (n || known >= 0) {
+    listAnims();
+    // A sheet that already has a list gets the new one as another entry, so nothing on it is replaced.
+    if (clips.length > 1 && clips.length < MAX_CLIPS) { clips.push({ ...clips[clipAt] }); clipAt = clips.length - 1; $('x-clip-name').value = ''; }
+    chooseAnim(n ? count : known); history.push(); touch();
+  }
+  const news = n > 1 ? `Added ${n} animations` : n ? `Added \u201c${animName(count)}\u201d` : known >= 0 ? `\u201c${animName(known)}\u201d was already added` : '';
+  if (quiet && !news) return;
+  if (quiet) problems.length = 0;
+  toast([news, ...problems].filter(Boolean).join('. '), problems.length ? 7000 : 3000);
+}
+function removeMotion() {
+  const gone = S.anim, name = animName(gone);
+  if (exporting || recording || loadingModel || gone < ownAnims) return;
+  const next = gone > 0 ? gone - 1 : actions.length > 1 ? 0 : -1, shift = (i) => i === gone ? next : i > gone ? i - 1 : i;
+  history.revise(s => { s.anim = shift(s.anim); });
+  const [action] = actions.splice(gone, 1), clip = action.getClip();
+  action.stop(); mixer.uncacheAction(clip); mixer.uncacheClip(clip);
+  assets.motions.splice(gone - ownAnims, 1);
+  clips = clips.filter(c => c.anim !== gone).map(c => ({ ...c, anim: shift(c.anim) }));
+  S.anim = clips.length ? clips[Math.min(clipAt, clips.length - 1)].anim : next;
+  playAnim(S.anim, true); listAnims();
+  if (clips.length) showClip(Math.min(clipAt, clips.length - 1)); else startClips();
+  syncUI(); history.push(); touch(); redoPreview();
+  $('b-motion').focus(); toast(`Removed \u201c${name}\u201d`);
 }
 
 const findBone = (re) => { let f = null; model.traverse(o => { if (!f && (o.isBone || o.type === 'Object3D') && re.test(o.name)) f = o; }); return f; };
@@ -487,9 +638,11 @@ async function loadModel(source, opened) {
   if (loadingModel) { toast('Still loading the previous model'); return; }
   if (unsaved) keepNow();                  // the project on screen, before this one replaces it
   loadingModel = true;
-  let loaded = false;
-  try { loaded = await readModel(source, opened); return loaded; }
-  finally {
+  let loaded = false, motions = [];
+  try {
+    loaded = await readModel(source, opened, motions);
+    return loaded;
+  } finally {
     loadingModel = false;
     // Every texture is on the GPU by the time readModel returns, so the blobs have no further use.
     // Keeping them alive pins each dropped file in memory for the rest of the session.
@@ -498,11 +651,14 @@ async function loadModel(source, opened) {
       projectId = opened ? opened.id : store.newId();
       history.reset();
     }
+    if (motions.length) addMotions(motions, loaded);
   }
 }
-async function readModel(source, opened) {
+// `motions` collects files that turn out to be animations for the model instead of a model.
+async function readModel(source, opened, motions) {
   $('status').hidden = false; $('status').textContent = 'LOADING TAPE…';
-  let result, label, kept = null;
+  let result, label, kept = null, added = { kept: [], added: [] };
+  let loose = [];
   const missingTex = [], used = new Set();   // the files this model really needed, which its project keeps
   try {
     if (typeof source === 'string') {
@@ -516,12 +672,11 @@ async function readModel(source, opened) {
       label = 'Glitter (sample)';
     } else {
       const files = [...source];
-      const main = ['glb', 'gltf', 'fbx', 'obj'].map(x => files.find(f => extOf(f.name) === x)).find(Boolean);
-      if (!main) throw new Error('No model found. Supported: .glb, .gltf, .fbx, .obj');
-      label = main.name; used.add(main);
+      const possible = ['glb', 'gltf', 'fbx', 'obj'].flatMap(x => files.filter(f => extOf(f.name) === x));
+      if (!possible.length) throw new Error('No model found. Supported: .glb, .gltf, .fbx, .obj');
       // Every other dropped file (textures, .mtl, .bin) is served to the loaders by file name.
       const urlByName = new Map(), fileByName = new Map();
-      for (const f of files) if (f !== main) { const u = URL.createObjectURL(f); blobUrls.push(u); urlByName.set(baseName(f.name), u); fileByName.set(baseName(f.name), f); }
+      for (const f of files) { const u = URL.createObjectURL(f); blobUrls.push(u); urlByName.set(baseName(f.name), u); fileByName.set(baseName(f.name), f); }
       const manager = new THREE.LoadingManager();
       // A dropped model must never reach the network. A .gltf, .obj or .mtl can name an absolute
       // URL, and loading it would send the visitor's address to that host. Only the dropped files
@@ -543,37 +698,55 @@ async function readModel(source, opened) {
       let started = false;
       manager.onStart = () => { started = true; };
       const drained = new Promise(res => { manager.onLoad = res; });
-      const ext = extOf(main.name);
-      if (ext === 'glb') {
-        result = await parseGLTF(await main.arrayBuffer(), '', manager);
-      } else if (ext === 'gltf') {
-        const json = JSON.parse(await main.text());
-        const bytes = new Map();
-        for (const f of files) if (extOf(f.name) === 'bin') { bytes.set(baseName(f.name), new Uint8Array(await f.arrayBuffer())); used.add(f); }
-        result = await parseGLTF(packGLTF(json, bytes), '', manager);
-      } else if (ext === 'fbx') {
-        const group = new FBXLoader(manager).parse(await main.arrayBuffer(), '');
-        result = { scene: group, animations: group.animations || [] };
-      } else {
-        const obj = new OBJLoader(manager);
-        const mtl = files.find(f => extOf(f.name) === 'mtl');
-        if (mtl) used.add(mtl);
-        if (mtl) { const mats = new MTLLoader(manager).parse(await mtl.text(), ''); mats.preload(); obj.setMaterials(mats); }
-        result = { scene: obj.parse(await main.text()), animations: [] };
+      // The first file with something to see in it is the model. The rest can hold animations for it.
+      let main;
+      for (main of possible) {
+        used.clear(); missingTex.length = 0; used.add(main);
+        const ext = extOf(main.name);
+        if (ext === 'glb') {
+          result = await parseGLTF(await main.arrayBuffer(), '', manager);
+        } else if (ext === 'gltf') {
+          const json = JSON.parse(await main.text());
+          const bytes = new Map();
+          for (const f of files) if (extOf(f.name) === 'bin') { bytes.set(baseName(f.name), new Uint8Array(await f.arrayBuffer())); used.add(f); }
+          result = await parseGLTF(packGLTF(json, bytes), '', manager);
+        } else if (ext === 'fbx') {
+          const group = new FBXLoader(manager).parse(await main.arrayBuffer(), '');
+          result = { scene: group, animations: group.animations || [] };
+        } else {
+          const obj = new OBJLoader(manager);
+          const mtl = files.find(f => extOf(f.name) === 'mtl');
+          if (mtl) used.add(mtl);
+          if (mtl) { const mats = new MTLLoader(manager).parse(await mtl.text(), ''); mats.preload(); obj.setMaterials(mats); }
+          result = { scene: obj.parse(await main.text()), animations: [] };
+        }
+        if (opened || hasShape(result.scene)) break;
+        if (result.animations.length) motions.push(main);
+        result = null;
       }
+      if (!result) {
+        if (motions.length && model) { $('status').hidden = true; return false; }
+        throw new Error(motions.length ? 'That file only holds an animation. Open a model first, then add it' : 'There is no model in that file');
+      }
+      label = main.name;
+      if (!opened) motions.push(...possible.slice(possible.indexOf(main) + 1).filter(f => ['fbx', 'glb'].includes(extOf(f.name))));
       // Give the textures a bounded chance to finish; a wedged one must not hold the model hostage.
       if (started) await Promise.race([drained, new Promise(r => setTimeout(r, 15000))]);
       kept = opened ? files : await Promise.all([...used].map(copyOf));
+      if (!opened) loose = files.filter(f => !used.has(f) && /^image\//.test(f.type));
       if (!opened) { S.framing = 'full'; S.anim = 0; S.flipX = false; S.turnY = false; resetModelTransform(); }
     }
+    if (opened && opened.motions.length) added = await fitMotions(result.scene, opened.motions);
     if (opened) opened.apply();
-    assets.model = kept;
+    assets.model = kept; assets.eyes = null; assets.motions = added.kept;
   } catch (err) {
     showError('COULD NOT READ THAT MODEL.', err);
     return false;
   }
   try {
-    setupModel(result);
+    setupModel(result, added.added);
+    if (!opened) startClips();
+    await eyesOnLoad(opened && opened.eyes, typeof source === 'string', loose);
     $('fname').textContent = label;
     const isSample = typeof source === 'string';
     $('b-sample').disabled = isSample;
@@ -595,7 +768,8 @@ async function readModel(source, opened) {
   }
 }
 
-function setupModel(gltf) {
+const hasShape = (root) => { let yes = false; root.traverse(o => { yes ||= !!(o.isMesh || o.isLine || o.isPoints); }); return yes; };
+function setupModel(gltf, added = []) {
   if (model) { pivot.remove(model); mixer && mixer.stopAllAction(); disposeModel(model); }
   model = gltf.scene;
   pivot.add(model);
@@ -604,21 +778,13 @@ function setupModel(gltf) {
   mixer = new THREE.AnimationMixer(model);
   mixer.timeScale = S.speed;
   // Body clips are the ones that move bones; tiny helper clips (like a face swap) play alongside.
-  const body = [], extra = [];
-  const seen = new Set();
-  const sig = (c) => c.duration.toFixed(3) + '|' + c.tracks.length + '|' + c.tracks.slice(0, 4).map(t => Array.from(t.values.slice(0, 8)).map(v => v.toFixed(4)).join(',')).join(';');
-  gltf.animations.forEach(c => {
-    if (c.tracks.length <= 6) { extra.push(c); return; }
-    const s = sig(c); if (seen.has(s)) return; seen.add(s); body.push(c);   // skip exact duplicate clips
-  });
+  const { body, extra } = bodyClips(gltf.animations);
   if (!body.length && extra.length) body.push(...extra.splice(0));     // simple object animations
-  actions = body.map(c => mixer.clipAction(c));
+  ownAnims = body.length;
+  actions = [...body, ...added].map(c => mixer.clipAction(c));
   extra.forEach(c => mixer.clipAction(c).play());
-  const sel = $('c-anim'); sel.innerHTML = '';
-  body.forEach((c, i) => sel.add(new Option(`Animation ${i + 1} · ${c.duration.toFixed(1)}s`, i)));
-  sel.add(new Option('Rest pose', -1));
-  if (S.anim >= body.length) S.anim = body.length ? 0 : -1;
-  sel.value = S.anim;
+  if (S.anim >= actions.length) S.anim = actions.length ? 0 : -1;
+  listAnims();
   playAnim(+S.anim);
   setEditMode(editMode);
   updateExportInfo();
@@ -659,7 +825,8 @@ function applyPixel() {
 function applyMachine(dpr) {
   const m = machineOf(S), { lw, lh } = fitMachine(S, Math.floor(W * dpr), Math.floor(H * dpr));
   if (rt.samples !== m.samples) { rt.dispose(); rt.samples = m.samples; }
-  rt.setSize(lw, lh);
+  const finer = m.sprite ? FINER : 1;
+  rt.setSize(lw * finer, lh * finer);
   fitBackground();
   const step = 1 + 2 * S.machineAmt;   // vertices land on whole machine pixels, coarser as quirks go up
   snapUniforms.uSnapRes.value.set(lw * 0.5 / step, lh * 0.5 / step);
@@ -674,6 +841,7 @@ function applyAll() {
   applyBackground();
   syncAutoRotate();
   snapUniforms.uAffine.value = chainOn() ? (machineOf(S).wobbles ? Math.min(1, S.machineAmt * 2) : 0) : +S.affine || 0;
+  snapUniforms.uSharp.value = spriteOn() ? -0.5 : 0;
   const fog = fogAmount();
   if (fog > 0 && !scene.fog) scene.fog = new THREE.Fog(S.bg, 1, 100);
   if (!(fog > 0) && scene.fog) scene.fog = null;
@@ -695,9 +863,12 @@ const controlsEl = $('controls');
 const inputs = {};
 for (const grp of SCHEMA) {
   if (grp.internal) continue;
-  const box = document.createElement(grp.collapsed ? 'details' : 'fieldset'); box.id = 'fs-' + grp.group.replace(' ', '-');
+  const box = document.createElement(grp.collapsed ? 'details' : 'div'); box.id = 'fs-' + grp.group.replace(' ', '-');
   if (grp.collapsed) { box.className = 'group'; box.innerHTML = `<summary>${grp.group}</summary><div class="group-body"></div>`; }
-  else box.innerHTML = `<legend>${grp.group}</legend>`;
+  else {
+    box.className = 'card'; box.innerHTML = `<h2 id="${box.id}-name">${grp.group}</h2>`;
+    box.setAttribute('role', 'group'); box.setAttribute('aria-labelledby', box.id + '-name');
+  }
   const fs = grp.collapsed ? box.lastChild : box;
   for (const it of grp.items) {
     const id = 'c-' + it.key;
@@ -736,6 +907,14 @@ function syncEngineUI() {
   }
   document.querySelector('[data-key="tapeAmt"]').hidden = !on || S.tape === 'direct';
   document.querySelector('[data-key="copies"]').hidden = !on || S.tape !== 'vhs';
+  $('fs-Sprite').hidden = $('sheet-options').hidden = !spriteOn();
+  if (!spriteOn() && !$('sheet-preview').hidden) stopPreview();
+  // Up to four colors shade the whole model alike, so there is nothing to take from it.
+  document.querySelector('[data-key="spriteTints"]').hidden = !(S.sprite === 'own' || (S.sprite === 'custom' && S.customPal.length > 4));
+  $('c-sprite').querySelector('[value="custom"]').disabled = S.customPal.length < 2;
+  document.querySelector('[data-key="screenAmt"]').hidden = !on || S.screen === 'flat';   // a flat capture has nothing to strengthen
+  document.querySelector('[for="c-machineAmt"]').textContent = spriteOn() ? 'Shadows and detail' : 'Machine quirks';
+  document.querySelector('[data-key="shading"]').hidden = spriteOn();
   document.querySelector('[data-key="separate"]').hidden = !busyBehind();
   $('palette-tools').hidden = on;
   document.querySelectorAll('[data-combo]').forEach(b => b.setAttribute('aria-pressed',
@@ -763,6 +942,10 @@ function syncUI() {
       : 'For a seamless sky, use a 360° equirectangular panorama. Drag in the viewport to look around; use Sky rotation to set its direction.';
   syncTransformUI();
   renderSwatches();
+  $('eye-options').hidden = !blink.stages; $('b-eyes').textContent = blink.stages ? 'Change eye pictures\u2026' : 'Add eye pictures\u2026';
+  $('c-eyes').value = S.eyes; $('c-eyes').querySelector('[value=half]').disabled = blink.stages < 2;
+  $('blink-row').hidden = S.eyes !== 'blink'; $('c-blink').value = S.blinkEvery; $('c-blink-o').textContent = +S.blinkEvery + 's';
+  $('c-anim').value = $('x-anim').value = S.anim; $('b-motion-del').hidden = S.anim < ownAnims;
   $('c-speed').value = S.speed; $('c-speed-o').textContent = (+S.speed).toFixed(2) + '×';
   $('c-framing').value = S.framing; $('c-autorotate').checked = !!S.autorotate; $('c-upright').checked = !!S.upright; $('c-bg').value = S.bg;
   document.querySelectorAll('[data-preset]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.preset === S.preset)));
@@ -776,15 +959,16 @@ controlsEl.addEventListener('input', (e) => {
 document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
   Object.assign(S, PRESETS[b.dataset.preset]); S.preset = b.dataset.preset; applyAll(); syncUI();
 }));
-{
-  const row = $('combos');
-  row.innerHTML = Object.keys(COMBOS).map(n => `<button class="chip" type="button" data-combo="${n}">${n}</button>`).join('');
-  row.addEventListener('click', e => {
-    const b = e.target.closest('[data-combo]'); if (!b) return;
-    Object.assign(S, COMBOS[b.dataset.combo], { engine: 'chain', preset: 'custom' }); applyAll(); syncUI();
-  });
-}
-$('c-anim').addEventListener('change', e => { S.anim = +e.target.value; playAnim(S.anim, true); });
+document.querySelectorAll('[data-combo]').forEach(b => b.addEventListener('click', () => {
+  Object.assign(S, COMBOS[b.dataset.combo], { engine: 'chain', preset: 'custom' }); applyAll(); syncUI();
+}));
+$('c-eyes').addEventListener('change', e => { S.eyes = e.target.value; eyeTime = 0; blink.show(eyesFor(0)); syncUI(); });
+$('c-blink').addEventListener('input', e => { S.blinkEvery = +e.target.value; syncUI(); });
+$('b-motion').addEventListener('click', () => $('motionfile').click());
+$('motionfile').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addMotions(files); });
+$('b-motion-del').addEventListener('click', removeMotion);
+$('b-eyes').addEventListener('click', () => $('eyefile').click());
+$('eyefile').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addEyes(files); });
 $('c-framing').addEventListener('change', e => { S.framing = e.target.value; frame(); });
 $('c-speed').addEventListener('input', e => { S.speed = +e.target.value; applyAll(); syncUI(); });
 $('c-autorotate').addEventListener('change', e => { S.autorotate = e.target.checked; applyAll(); });
@@ -975,7 +1159,7 @@ async function collectFiles(dt) {
   return out.length ? out : flat;
 }
 
-// Anything that misses the viewport — the rack is 312px of it — would otherwise be handled by the
+// Anything that misses the viewport — the rack is 336px of it — would otherwise be handled by the
 // browser, which navigates the tab to the dropped file and takes the scene and every setting with it.
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('drop').hidden = true; });
@@ -1050,7 +1234,8 @@ function renderNow(includeEditor = true) {
   }
   post.uniforms.camNear.value = camera.near; post.uniforms.camFar.value = camera.far;
   renderer.setRenderTarget(rt); renderer.render(scene, camera);
-  const picture = model && S.separate > 0 && busyBehind() ? separation.render(renderer, scene, camera, placement, rt, { amt: +S.separate, dim: !chainOn() && S.style === 'ascii' }) : rt;
+  let picture = model && S.separate > 0 && busyBehind() ? separation.render(renderer, scene, camera, placement, rt, { amt: +S.separate, dim: !chainOn() && S.style === 'ascii' }) : rt;
+  if (spriteOn()) picture = sprite.render(renderer, camera, placement, meshes.filter(m => m !== floorMesh), picture, S, { model, height: modelHeight, textured: modelTextures.size > 0, imported: S.customPal.map(h => hexToRGB(h).map(v => Math.round(v * 255))) });
   post.uniforms.tDiffuse.value = picture.texture;
   if (chainOn()) chain.render(renderer, picture, S, { ...chainClock, transparent: post.uniforms.transparent.value, osd: S.osd ? osd : null });
   else { renderer.setRenderTarget(null); renderer.render(postScene, postCam); }
@@ -1093,6 +1278,7 @@ function poseAt(t, plan) {
     camera.position.copy(spinOffset).applyAxisAngle(SPIN_AXIS, -(t / plan.dur) * Math.PI * 2).add(controls.target);
     camera.lookAt(controls.target);
   }
+  blink.show(plan.still && S.eyes === 'blink' ? 0 : eyesFor(t, plan.dur));
   chainClock.t = t; chainClock.loop = plan.dur;
   osd.time = t; osd.paused = false;
   post.uniforms.time.value = 1 + (t / plan.dur) / 0.06;   // the rolling tape band also completes one pass
@@ -1105,6 +1291,7 @@ $('b-png').addEventListener('click', async () => {
   busy('RENDERING PNG…'); await nextFrame();
   try {
     beginExport(w, h, transparent);
+    blink.show(eyesFor(eyeTime));
     renderNow();
     const px = readPixels(w, h);
     endExport();
@@ -1138,6 +1325,212 @@ $('b-gif').addEventListener('click', async () => {
     await saveFile(`DreamWave_Studio-loop-${w}x${h}.gif`, blob);
   } catch (err) { endExport(); toast('GIF export failed: ' + err.message); console.error(err); }
 });
+
+// Sprite sheet: columns are moments of an animation, rows are directions, and each animation on the
+// sheet has its own block of rows. Everything is at the sprite's own size.
+// Returns the sheet with its picture on a canvas, or null after saying why there is none.
+async function renderSheet() {
+  if (exporting || recording || !model || !spriteOn()) return null;
+  const dirs = +$('x-dirs').value, list = clips.map(c => ({ ...c, act: actions[c.anim], frames: actions[c.anim] ? c.frames : 1, ...sheetSpan(c) }));
+  const cols = Math.max(...list.map(c => c.frames)), total = dirs * list.reduce((n, c) => n + c.frames, 0);
+  const wasTime = mixer ? mixer.time : 0, [w, h] = exportDims(linesOf(S));
+  const was = { tape: S.tape, screen: S.screen, osd: S.osd }, hide = () => { for (const m of [floorMesh, shadowMesh]) if (m) m.visible = false; };
+  const scenery = [floorMesh, shadowMesh].filter(m => m && m.visible);
+  let playing = S.anim;
+  const finish = () => {
+    Object.assign(S, was); scenery.forEach(m => { m.visible = true; }); endExport();
+    if (playing !== S.anim) playAnim(S.anim, true);     // also puts the floor back under this animation
+    restorePose(wasTime);
+  };
+  busy('RENDERING SHEET 0%'); await nextFrame();
+  let sheet;
+  try {
+    Object.assign(S, { tape: 'direct', screen: 'flat', osd: false });      // a game adds its own screen
+    beginExport(w, h, true); hide();
+    const frames = []; let done = 0;
+    for (const { anim, act, dur, from, len, frames: n } of list) {
+      if (anim !== playing) { playAnim(anim, true); playing = anim; hide(); }     // stands it on the same spot
+      for (let d = 0; d < dirs; d++) for (let i = 0; i < cols; i++) {
+        if (i >= n) { frames.push(null); continue; }
+        poseAt(from + i / n * len, { act, dur, spin: false, still: true });   // a blink caught in one frame would repeat every loop
+        camera.position.copy(spinOffset).applyAxisAngle(SPIN_AXIS, -d / dirs * Math.PI * 2).add(controls.target); camera.lookAt(controls.target);
+        renderNow();
+        frames.push(readPixels(w, h));
+        if (++done % 4 === 0) { busy(`RENDERING SHEET ${Math.round(done / total * 100)}%`); await nextFrame(); }
+      }
+    }
+    finish();
+    sheet = packSheet(frames, w, h, cols);
+  } catch (err) { finish(); toast('Sprite sheet failed: ' + err.message); console.error(err); return null; }
+  if (!sheet) { toast('The model is out of view, so there is nothing to put on a sheet'); return null; }
+  sheet.canvas = document.createElement('canvas'); sheet.canvas.width = sheet.w; sheet.canvas.height = sheet.h;
+  sheet.canvas.getContext('2d').putImageData(new ImageData(sheet.data, sheet.w, sheet.h), 0, 0);
+  sheet.dirs = dirs; sheet.clips = list.map(c => ({ frames: c.frames, dur: c.act ? c.len : 0 }));
+  return sheet;
+}
+// The animations on the sheet. The controls below the list always show, and change, the one at `clipAt`;
+// its animation is also the one in the viewer.
+let clips = [{ anim: 0, from: 0, to: 100, frames: 4, name: '' }], clipAt = 0;
+function keepClip() {
+  clips[clipAt] = { anim: S.anim, from: +$('x-from').value, to: +$('x-to').value, frames: +$('x-frames').value, name: $('x-clip-name').value };
+  syncClips();
+}
+function clipLabel(c) {
+  if (c.name.trim() || c.anim < 0) return c.name.trim() || animName(-1);
+  const { from, len } = sheetSpan(c), parts = clips.filter(o => o.anim === c.anim).length > 1;     // tell two parts of one animation apart
+  return animName(c.anim) + (parts ? `, ${from.toFixed(1)}\u2013${(from + len).toFixed(1)}s` : '');
+}
+function syncClips() {
+  const several = clips.length > 1, dirs = +$('x-dirs').value;
+  $('clip-list').hidden = $('clip-name-row').hidden = $('b-clip-del').hidden = !several;
+  $('b-clip-add').disabled = clips.length >= MAX_CLIPS || !actions.length;
+  // Radio buttons rather than a list box, because Safari paints its own pale selection in those.
+  const focused = $('x-clips').contains(document.activeElement);
+  $('x-clips').replaceChildren(...clips.map((c, i) => {
+    const n = c.anim < 0 ? 1 : c.frames, row = document.createElement('label'), pick = document.createElement('input'), text = document.createElement('span');
+    Object.assign(pick, { type: 'radio', name: 'clip', value: i, checked: i === clipAt });
+    text.textContent = `${i + 1}. ${clipLabel(c)} \u00b7 ${n} frame${n > 1 ? 's' : ''} \u00b7 ${rowsOf(i, dirs)}`;
+    row.append(pick, text);
+    return row;
+  }));
+  const chosen = $('x-clips').children[clipAt];
+  if (focused) chosen.firstChild.focus();
+  if (several) $('x-clips').scrollTop = Math.min(chosen.offsetTop, Math.max($('x-clips').scrollTop, chosen.offsetTop + chosen.offsetHeight - $('x-clips').clientHeight));
+  $('x-clip-name').placeholder = clipLabel({ ...clips[clipAt], name: '' });
+  $('x-anim').value = S.anim; $('x-frames').disabled = S.anim < 0;
+  syncRange();
+}
+function showClip(i) {
+  clipAt = i;
+  const c = clips[i];
+  $('x-from').value = c.from; $('x-to').value = c.to; $('x-frames').value = c.frames; $('x-clip-name').value = c.name;
+  if (S.anim !== c.anim) { S.anim = c.anim; playAnim(S.anim, true); syncUI(); }
+  syncClips(); updateExportInfo();
+}
+function startClips() {                    // a newly loaded model starts with one, all of what is playing
+  clips = [{ anim: S.anim, from: 0, to: 100, frames: +$('x-frames').value, name: '' }]; showClip(0);
+}
+function openClips(options) {              // older projects only have the controls themselves
+  const kept = cleanClips(options.clips, actions.length), i = Number.isInteger(options.clipAt) ? options.clipAt : 0;
+  if (kept.length && kept[i] && kept[i].anim === S.anim) { clips = kept; showClip(i); }
+  else { clips = [null]; clipAt = 0; $('x-clip-name').value = ''; keepClip(); }
+}
+// Undo changed the animation: go back to where that animation is on the list, if it is.
+function followAnim() {
+  if (clips[clipAt].anim === S.anim) return;
+  const i = clips.findIndex(c => c.anim === S.anim);
+  if (i >= 0) showClip(i); else { resetRange(); keepClip(); }
+}
+function chooseAnim(i) {
+  S.anim = i; playAnim(i, true); resetRange(); keepClip(); syncUI(); updateExportInfo(); redoPreview();
+}
+$('c-anim').addEventListener('change', e => chooseAnim(+e.target.value));
+$('x-anim').addEventListener('change', e => chooseAnim(+e.target.value));
+$('x-clips').addEventListener('change', e => { showClip(+e.target.value); touch(); });
+$('x-clip-name').addEventListener('input', () => { keepClip(); touch(); });
+for (const id of ['x-dirs', 'x-frames', 'x-from', 'x-to']) $(id).addEventListener('change', keepClip);
+$('b-clip-add').addEventListener('click', () => {
+  clips.push(nextClip(clips, clipAt, actions.length)); showClip(clips.length - 1);
+  say(`Added ${clipLabel(clips[clipAt])}, ${clips.length} animations on this sheet`); touch(); redoPreview();
+});
+$('b-clip-del').addEventListener('click', () => {
+  const gone = clipLabel(clips[clipAt]);
+  clips.splice(clipAt, 1); showClip(Math.min(clipAt, clips.length - 1));
+  (clips.length > 1 ? $('b-clip-del') : $('b-clip-add')).focus();
+  say('Removed ' + gone); touch(); redoPreview();
+});
+// The part of the animation a sheet is made from, in seconds. The sliders hold percentages.
+function sheetSpan(c = { anim: S.anim, from: +$('x-from').value, to: +$('x-to').value }) {
+  const act = actions[c.anim], dur = loopLength({ clip: act ? act.getClip().duration : 0, speed: S.speed, spin: false });
+  return { dur, from: c.from / 100 * dur, len: (c.to - c.from) / 100 * dur };
+}
+function syncRange() {
+  const { from, len } = sheetSpan();
+  $('x-range').hidden = !actions[S.anim];
+  for (const [id, t] of [['x-from', from], ['x-to', from + len]]) { $(id + '-o').textContent = t.toFixed(2) + 's'; $(id).setAttribute('aria-valuetext', t.toFixed(2) + ' seconds'); }
+}
+function resetRange() { $('x-from').value = 0; $('x-to').value = 100; syncRange(); }
+let holdPose = 0;                          // until when a pose picked with a slider stays put
+for (const id of ['x-from', 'x-to']) $(id).addEventListener('input', () => {
+  const from = $('x-from'), to = $('x-to'), least = 1;
+  if (to.value - from.value < least) {     // the handle being dragged pushes the other one along
+    if (id === 'x-from') { from.value = Math.min(100 - least, +from.value); to.value = +from.value + least; }
+    else { to.value = Math.max(least, +to.value); from.value = to.value - least; }
+  }
+  syncRange();
+  const { dur, from: start, len } = sheetSpan();
+  if (mixer && actions[S.anim]) mixer.setTime(Math.min(id === 'x-from' ? start : start + len, dur - 0.001));   // the very end would wrap to the start
+  holdPose = performance.now() + 1500;
+});
+const CUT_OFF = 'the model is cut off at the edge of the view. Choose Full body framing, or zoom out';
+$('b-sheet').addEventListener('click', async () => {
+  const sheet = await renderSheet(); if (!sheet) return;
+  let blob = await new Promise(r => sheet.canvas.toBlob(r, 'image/png'));
+  if (!blob) { toast('That sheet is too large for this browser. Try fewer animations, directions or frames', 6000); return; }
+  if ($('x-look').checked) blob = await putLook(blob, S).catch(() => blob);
+  await saveFile(`DreamWave_Studio-sheet-${[nameTag(clips.map(c => c.name.trim() || c.anim < ownAnims ? c : { ...c, name: animName(c.anim) })), ''].filter((t, i) => t || i).join('-')}${sheet.cols}x${sheet.rows}-cells-${sheet.cellW}x${sheet.cellH}.png`, blob);
+  if (sheet.cut) toast('Saved, but ' + CUT_OFF);
+});
+
+// The preview plays that same sheet the way a game would step through it: every direction at once, of
+// the animation chosen in the list.
+let preview = null;
+const SHEET_KEYS = ['speed', 'eyes', 'machineAmt', 'customPal', ...Object.keys(S).filter(k => k.startsWith('sprite')), ...TRANSFORM_KEYS, 'flipX', 'turnY', 'upright'];
+// What the sheet was made from. An auto-rotating camera never stands still, so it doesn't count.
+const sheetSource = () => JSON.stringify([model && model.uuid, $('x-shape').value, clips.map(c => actions[c.anim] ? actions[c.anim].getClip().uuid : ''), SHEET_KEYS.map(k => S[k]),
+  S.autorotate ? 0 : [camera.position, controls.target].map(v => v.toArray().map(n => n.toFixed(3)))]);
+function stopPreview() {
+  if (preview) cancelAnimationFrame(preview.raf);
+  preview = null; $('sheet-preview').hidden = true; $('b-preview').textContent = 'Preview';
+}
+async function startPreview() {
+  const source = sheetSource(), sheet = await renderSheet();
+  stopPreview(); if (!sheet) return;
+  const seen = new Set(), d = new Uint32Array(sheet.data.buffer); for (const c of d) if (c >>> 24) seen.add(c);
+  preview = { sheet, source, start: performance.now(), shown: -1, at: -1, raf: 0, checked: 0, fit: '' };
+  $('sheet-preview').hidden = false; $('sheet-preview').classList.remove('stale'); $('b-preview').textContent = 'Stop preview';
+  preview.colors = seen.size; previewFacts();
+  playPreview(performance.now());
+  // To the end, where the preview and its buttons are, unless they can all be seen already.
+  const box = $('export-options'); box.scrollTop = Math.max(box.scrollTop, $('b-sheet').getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + box.scrollTop + 6);
+}
+function previewFacts() {
+  const { sheet, colors } = preview, c = sheet.clips[Math.min(clipAt, sheet.clips.length - 1)], several = sheet.clips.length > 1;
+  const facts = `${several ? clipLabel(clips[clipAt]) + ': ' : ''}${sheet.dirs} direction${sheet.dirs > 1 ? 's' : ''} \u00d7 ${c.frames} frame${c.frames > 1 ? 's' : ''}, cells ${sheet.cellW} \u00d7 ${sheet.cellH}, ${colors} colors`;
+  $('sheet-facts').textContent = facts + '.' + (several ? ` The whole sheet has ${sheet.clips.length} animations in ${sheet.rows} rows.` : '') + (sheet.cut ? ' Careful: ' + CUT_OFF + '.' : '');
+  $('sheet-play').setAttribute('aria-label', 'Moving preview: ' + facts);
+}
+function playPreview(now) {
+  const p = preview; if (!p) return;
+  p.raf = requestAnimationFrame(playPreview);
+  if (exporting || recording) return;
+  if (now - p.checked > 400) {
+    p.checked = now;
+    if (sheetSource() !== p.source) {      // keep the last picture, but don't pass it off as current
+      cancelAnimationFrame(p.raf); $('sheet-preview').classList.add('stale'); $('b-preview').textContent = 'Update preview';
+      $('sheet-facts').textContent = 'Something changed since this was made.'; return;
+    }
+  }
+  const { sheet } = p, cv = $('sheet-play'), wide = cv.parentElement.clientWidth; if (!wide) return;      // folded away
+  const at = Math.min(clipAt, sheet.clips.length - 1), { frames, dur } = sheet.clips[at];
+  if (at !== p.at) { p.at = at; p.start = now; p.shown = -1; previewFacts(); }
+  const rate = $('x-rate').value === 'true' ? (dur ? frames / dur : 1) : +$('x-rate').value;
+  const frame = Math.floor(Math.max(0, now - p.start) / 1000 * rate) % frames, dpr = window.devicePixelRatio || 1, fit = wide + '@' + dpr;
+  if (frame === p.shown && fit === p.fit) return;
+  p.shown = frame;
+  const gap = 4, { cols, rows, scale } = fitCells(sheet.dirs, sheet.cellW, sheet.cellH, Math.floor(wide * dpr), Math.floor(Math.min(260, Math.max(130, $('export-options').clientHeight - 90)) * dpr), gap);
+  if (fit !== p.fit) {
+    p.fit = fit; cv.width = cols * (sheet.cellW * scale + gap) + gap; cv.height = rows * (sheet.cellH * scale + gap) + gap;
+    cv.style.width = Math.min(wide, cv.width / dpr) + 'px';
+  }
+  const x = cv.getContext('2d'); x.imageSmoothingEnabled = false; x.clearRect(0, 0, cv.width, cv.height);
+  for (let d = 0; d < sheet.dirs; d++) x.drawImage(sheet.canvas, frame * sheet.cellW, (at * sheet.dirs + d) * sheet.cellH, sheet.cellW, sheet.cellH,
+    gap + (d % cols) * (sheet.cellW * scale + gap), gap + Math.floor(d / cols) * (sheet.cellH * scale + gap), sheet.cellW * scale, sheet.cellH * scale);
+}
+$('b-preview').addEventListener('click', () => { if (preview && !$('sheet-preview').classList.contains('stale')) stopPreview(); else startPreview(); });
+let previewSoon = 0;
+const redoPreview = () => { clearTimeout(previewSoon); previewSoon = setTimeout(() => { if (exporting || recording) redoPreview(); else if (preview) startPreview(); }, 250); };
+for (const id of ['x-dirs', 'x-frames', 'x-from', 'x-to']) $(id).addEventListener('change', redoPreview);
 
 // Video: drawn and encoded frame by frame where the browser can, otherwise recorded live.
 $('b-vid').addEventListener('click', async () => {
@@ -1210,11 +1603,12 @@ function recordTick() {
   renderNow();
 }
 function updateExportInfo() {
-  const plan = loopPlan();
+  const plan = loopPlan(); syncRange();
   $('x-info').textContent = `Loop length ${plan.dur.toFixed(1)}s. `
-    + (!S.osd ? '' : chainOn() ? 'The tape overlay text is part of the picture.' : 'The tape overlay text is only included with the signal chain.');
+    + (!S.osd ? '' : chainOn() ? 'The tape overlay text is part of the picture.' : 'With this look, the tape overlay text is only on screen, not in exports.');
 }
 ['x-loop', 'c-anim', 'c-speed'].forEach(id => $(id).addEventListener('input', updateExportInfo));
+$('c-speed').addEventListener('change', syncClips);     // the list shows times
 $('x-loop').addEventListener('change', updateExportInfo);
 
 /* ---------- palettes ---------- */
@@ -1234,10 +1628,10 @@ function applyPalette() {
   post.uniforms.palMode.value = match === 'brightness' ? 2 : 1;
 }
 function renderSwatches() {
-  const el = $('swatches'); if (!el) return;
-  const p = currentPalette(); el.innerHTML = '';
-  if (!p) return;
-  p.colors.slice(0, 32).forEach(h => { const i = document.createElement('i'); i.style.background = h; el.appendChild(i); });
+  const show = (id, colors) => { $(id).replaceChildren(...colors.map(c => { const i = document.createElement('i'); i.style.background = c; return i; })); $(id).hidden = !colors.length; };
+  show('swatches', (currentPalette() || { colors: [] }).colors.slice(0, 32));
+  const set = SPRITE_COLORS[S.sprite];
+  show('sprite-swatches', S.sprite === 'custom' ? S.customPal : set.own ? [] : set.colors.map(c => `rgb(${c})`));
 }
 async function parsePaletteImage(file) {
   const img = await loadImage(file);
@@ -1246,7 +1640,7 @@ async function parsePaletteImage(file) {
   const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(img, 0, 0, c.width, c.height);
   const d = x.getImageData(0, 0, c.width, c.height).data, count = new Map();
   for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 128) continue; const h = '#' + [d[i], d[i + 1], d[i + 2]].map(v => v.toString(16).padStart(2, '0')).join(''); count.set(h, (count.get(h) || 0) + 1); }
-  return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 32).map(e => e[0]);
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_COLORS).map(e => e[0]);
 }
 {
   const fs = $('fs-Color').querySelector('.group-body');
@@ -1256,13 +1650,19 @@ async function parsePaletteImage(file) {
     <input type="file" id="palfile" accept=".hex,.txt,.gpl,.pal,image/*" hidden></div>
     <p class="hint">Use a .hex, .txt or .gpl file (for example from lospec.com) or an image of the colors.</p>`;
   fs.appendChild(row);
-  $('b-pal').addEventListener('click', () => $('palfile').click());
+  const mine = document.createElement('div'); mine.className = 'sprite-palette';
+  mine.innerHTML = `<div class="swatches" id="sprite-swatches"></div>
+    <div class="btns"><button class="btn" type="button" id="b-spritepal">Import palette…</button></div>
+    <p class="hint">Draws the sprite with only the colors in your file: .hex, .gpl, .pal, .txt or a picture of them.</p>`;
+  document.querySelector('[data-key="sprite"]').after(mine);
+  for (const id of ['b-pal', 'b-spritepal']) $(id).addEventListener('click', () => $('palfile').click());
   $('palfile').addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     try {
       const cols = /^image\//.test(f.type) ? await parsePaletteImage(f) : parsePaletteText(await f.text());
       if (cols.length < 2) { toast('Couldn’t find at least 2 colors in that file'); return; }
-      S.customPal = cols; S.palette = 'custom'; S.preset = 'custom'; applyAll(); syncUI(); toast(`Imported ${cols.length} colors`);
+      S.customPal = cols; if (spriteOn()) S.sprite = 'custom'; else S.palette = 'custom';
+      S.preset = 'custom'; applyAll(); syncUI(); toast(cols.length === MAX_COLORS ? `Imported ${MAX_COLORS} colors, the most a palette can hold here` : `Imported ${cols.length} colors`);
     } catch (err) { toast('Couldn’t read that palette: ' + err.message); }
   });
 }
@@ -1466,7 +1866,8 @@ function loop() {
   if (exporting) return;
   if (recording) { recordTick(); return; }
   if (!onScreen || document.hidden) return;
-  if (!paused) { mixer && mixer.update(dt); tapeTime += dt; }
+  if (!paused) { if (mixer && performance.now() > holdPose) mixer.update(dt); tapeTime += dt; eyeTime += dt; }
+  blink.show(eyesFor(eyeTime));
   osd.time = tapeTime; osd.paused = paused;
   // Grain and tape noise keep moving on a paused tape, unless less motion was asked for.
   if (!(paused && lessMotion.matches)) { post.uniforms.time.value += dt; chainClock.t += dt; }
@@ -1483,7 +1884,7 @@ function restoreState(snap) {
   for (const k of Object.keys(snap)) S[k] = Array.isArray(snap[k]) ? snap[k].slice() : snap[k];
   if (reorient) { if (mixer) playAnim(S.anim, true); else orient(true); }
   else { applyModelTransform(); buildFloor(); }
-  applyAll(); syncUI(); syncTransformUI();
+  applyAll(); syncUI(); syncTransformUI(); followAnim();
   if (reframe) frame();
 }
 const history = createHistory(S, {
@@ -1508,8 +1909,9 @@ rack.addEventListener('click', e => {
 transform.addEventListener('mouseUp', () => markChange('gizmo'));
 
 /* ---------- projects ---------- */
-const EXPORT_IDS = ['x-shape', 'x-size', 'x-transp', 'x-look', 'x-gif', 'x-fps', 'x-loop'];
+const EXPORT_IDS = ['x-shape', 'x-size', 'x-transp', 'x-look', 'x-gif', 'x-fps', 'x-loop', 'x-dirs', 'x-frames', 'x-from', 'x-to', 'x-rate'];
 const SAMPLE = CFG.model || 'model.glb';
+const SAMPLE_EYES = { box: [1891, 1514, 66, 199], of: [2048, 2048], stages: 2 };   // assets/glitter-eyes.png
 const PENDING = 'DreamWave_Studio.pending', OPENING = 'DreamWave_Studio.opening';
 const note = {   // small synchronous notes; a browser that refuses them only loses the extra safety
   get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -1519,6 +1921,7 @@ let lastCamera = null;
 function snapshotProject() {
   if (!exporting && !recording) lastCamera = { position: camera.position.toArray(), target: controls.target.toArray() };   // exports move the camera
   const exportOptions = Object.fromEntries(EXPORT_IDS.map(id => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value]));
+  Object.assign(exportOptions, { clips, clipAt });
   const settings = Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, S[k]]));
   return describe({ name: projectName, settings, camera: lastCamera, exportOptions, assets });
 }
@@ -1578,7 +1981,7 @@ async function openProject(p, id = store.newId()) {
   const { backdrop, floor } = p.assets;
   const [backImg, floorPic] = await Promise.all([backdrop && loadImage(backdrop), floor && loadImage(floor)]);
   return loadModel(p.assets.model || SAMPLE, {
-    id, name: p.name,
+    id, name: p.name, eyes: p.assets.eyes, motions: p.assets.motions,
     apply() {
       backgroundLoadId++;                  // drop any image still loading for the old project
       showBackdrop(backImg, backdrop);
@@ -1587,11 +1990,14 @@ async function openProject(p, id = store.newId()) {
       for (const k of EXPORT_IDS) {
         const el = $(k), v = p.exportOptions[k];
         if (el.type === 'checkbox') el.checked = typeof v === 'boolean' ? v : el.defaultChecked;
+        else if (el.type === 'range') el.value = v !== null && v !== '' && Number.isFinite(+v) ? v : el.defaultValue;
         else el.value = [...el.options].some(o => o.value === v) ? v : [...el.options].find(o => o.defaultSelected)?.value ?? el.options[0].value;
       }
+      if (!(+$('x-from').value < +$('x-to').value)) resetRange();
       updateExportSummary();
     },
     view() {
+      openClips(p.exportOptions);
       if (!p.camera) return;
       camera.position.fromArray(p.camera.position); controls.target.fromArray(p.camera.target); controls.update();
     },
@@ -1607,7 +2013,7 @@ async function saveProject() {
   try { await saveFile(name, await packProject(snapshotProject())); }
   catch (err) { toast('Couldn\u2019t save the project. ' + err.message, 6000); }
 }
-const blankProject = () => ({ name: 'Glitter', settings: { ...DEFAULTS, ...CFG.settings }, camera: null, exportOptions: {}, assets: { model: null, backdrop: null, floor: null } });
+const blankProject = () => ({ name: 'Glitter', settings: { ...DEFAULTS, ...CFG.settings }, camera: null, exportOptions: {}, assets: { model: null, backdrop: null, floor: null, eyes: null, motions: [] } });
 async function newProject() {
   if (loadingModel) { toast('Still loading the previous model'); return; }
   await keepNow();

@@ -43,7 +43,8 @@ Where to make common changes:
 | To do this | Go here |
 | --- | --- |
 | Add or retune a preset (VHS, PS1, …) | `PRESETS` in `src/state/settings.js` |
-| Add a signal chain combination | `COMBOS` in `src/state/settings.js` |
+| Add a signal chain combination | `COMBOS` in `src/state/settings.js`, and its button in `index.html` |
+| Add a sprite palette | `SPRITE_COLORS` in `src/engine/sprite-colors.js` |
 | Add a machine, tape or screen | `src/engine/devices.js`, then its branch in `signal-chain.js` |
 | Add something a project should remember | `describe` and `resolve` in `src/state/project.js`, and `snapshotProject` in `src/app.js` (a new `SCHEMA` entry needs nothing; a scene setting needs its range or choices listed at the top of `project.js`) |
 | Move a control to another tab | the `page-look`, `page-model` and `page-scene` blocks in `index.html` |
@@ -85,6 +86,18 @@ served to the loaders; anything else is skipped, logged to the console and left 
 - **Loading:** GLB, GLTF (+ .bin + textures), FBX, OBJ (+ .mtl + textures). Dropped files are read
   locally; companion files are served to the loaders by file name through a LoadingManager URL modifier.
   A .gltf and its .bin files are packed into an in-memory GLB first.
+- **Blinking eyes:** no 3D format can store pictures that take turns, so they are added next to the model:
+  copies of its texture where only the eyes change (half closed, closed). Drop them together with the
+  model, or use **Add eye pictures** in the Model tab. `src/engine/blink.js` finds which texture they
+  belong to, orders them by how much changed and keeps only the eye area, as one small strip that is saved
+  in the project. Exported loops open and close with open eyes and always contain a blink, unless they are shorter
+  than 1.5 seconds. The sample's strip is `assets/glitter-eyes.png`.
+- **Animations from other files:** **Add animations** in the Model tab, or dropping the file on the viewer, puts
+  the movement of another .fbx or .glb onto the model. Skeletons rarely agree on which way a bone points, so
+  `src/engine/retarget.js` recognises the body parts by name (Mixamo, Unreal, Unity, Rigify, VRM and Biped styles) and
+  carries over how far each has turned from its resting pose. The size of steps follows the length of the legs, and
+  steady travel is taken out so a walk loops in place. The model needs a skeleton with hips, a head and arms or legs.
+  The files are saved in the project.
 - **Orientation:** for rigged characters the first animation frame is posed and the model is rotated so
   the head is above the feet and it faces the camera. Static models are centered with their base on the floor.
 - **Position:** choose **Move model** to drag world-space X/Y/Z handles, or type positions in model
@@ -113,17 +126,35 @@ served to the loaders; anything else is skipped, logged to the console and left 
   Play button. Exports are never affected.
 - **Materials:** every material is converted to an unlit flat material (texture or color) or a stepped
   toon material. Models without textures switch to toon automatically.
+- **The look list:** looks are grouped by what they resemble (art styles, game consoles, TV and tape). Two
+  engines draw them, described below; which one a look uses decides which controls the Look tab shows.
 - **Signal chain (V2):** the picture passes through three stages in the order it really travelled.
-  The *machine* (PS1, Game Boy, clean 480p) draws at its own fixed resolution and color depth. The
+  The *machine* (PS1, Game Boy, Game Boy Color, clean 480p) draws at its own fixed resolution and color depth. The
   *tape* (none, composite, VHS) smears color, shifts lines and drops out; **Copied** really replays the
   tape stage that many times. The *screen* (flat, CRT, handheld LCD) does the enlarging, by whole
   pixels except on a CRT, which has no pixel grid. The PLAY text is drawn before the tape stage, so it
   wears with the picture and is in every export. Tape motion repeats exactly over an exported loop.
+- **Handheld (sprite):** redraws the model as a Game Boy Color artist would have (`src/engine/sprite.js`).
+  Its main colors are read once from its own textures (up to eight), and each gets a shadow and a highlight.
+  The seven fixed palettes use white, two tints and black instead. The model alone is drawn once more as
+  surface direction and distance; light, cast shadows and lines come from that. Textured models are lit as if
+  their few faces were round, painted details such as eyes keep their dark lines, and single stray pixels are
+  tidied away. A model with no color of its own gets the orange palette.
+  **Import palette** draws the sprite with nothing but the colors in a file (up to 64): each main color of
+  the model gets the shadow, body and highlight in it that suit it best (`fitRamps` in
+  `src/engine/sprite-colors.js`). Palettes of two to four colors carry the light instead, like the fixed ones.
+- **Sprite sheet:** with Handheld on, the export options can save every direction (rows) and animation frame
+  (columns) in one transparent PNG at its true size. Cells share one size, in multiples of 8 pixels, and it
+  is in the file name (`src/io/sheet.js`). **Preview** plays every direction of that same sheet at once.
+  **Start** and **End** choose the part of the animation it covers. **Add another animation** puts up to eight on one
+  sheet, each with its own part, frame count and name and its own block of rows; the list says which rows, and the
+  names go into the file name. Shorter animations leave the end of their rows empty. Its eyes stay open unless **Eyes** is set
+  to Half closed or Closed, which gives a matching second sheet for the game to blink with. The floor, backdrop, tape and screen are left out.
 - **Stand out from background:** keeps the model readable when a floor or image behind it lands on the same
   few tones. The scene is drawn once more without the model to find its exact pixels; the ground behind it
   is then calmed, moved away from the model's brightness and given a one-pixel dark outline
   (`src/engine/separate.js`). The model's own pixels never change. It runs before either look, so both
-  get it, and is skipped at 0 or over a plain color. Handheld, Game Boy and ASCII start with it on.
+  get it, and is skipped at 0 or over a plain color. Game Boy and ASCII start with it on.
 - **Classic look (V1):** the scene renders into a low-resolution render target (nearest filtering), then one
   full-screen shader adds line jitter + rolling tracking band, red/cyan split, YIQ chroma bleed,
   saturation/contrast, posterize with 4×4 Bayer dither, scanlines, grain and vignette.
@@ -137,7 +168,7 @@ served to the loaders; anything else is skipped, logged to the console and left 
   the viewer live instead, at the viewer's own size.
   Inside Claude, saving goes through the platform's downloads capability; elsewhere it's a normal download.
 - **Styles:** presets VHS, PS1, Game Boy, Arcade, Comic, ASCII, Glitter (the default), Clean.
-  Palettes (Game Boy, 4-gray, 1-bit, CGA, PICO-8, or imported .hex/.txt/.gpl/image) matched by color or
+  Palettes (Game Boy, 4-gray, 1-bit, CGA, PICO-8, or imported .hex/.txt/.gpl/.pal/image) matched by color or
   brightness with Bayer dithering. ASCII (glyph atlas, one character per cell) and CMYK halftone styles.
   CRT curve, glow and phosphor mask. PS1 affine texture warping (uv*w / w trick injected into the
   materials) and draw-distance fog. Toon outlines from a depth texture (Laplacian of 1/z, so flat
@@ -171,9 +202,10 @@ served to the loaders; anything else is skipped, logged to the console and left 
   The **Embed on a website** section of the Scene tab contains "Copy viewer configuration", which outputs a
   VIEWER_CONFIG block for `config.js` (including position) for websites running this viewer; it does not include model or image files.
 - **Interface:** classic gray desktop controls, beveled buttons and an inset viewport. The panel has a
-  toolbar, three tabs (Look, Model, Scene) and an export strip that stays in view on every tab. Detailed
-  groups such as Pixels, Tape and Transform start closed. On small screens the panel sits below the
-  viewer, and opening the export options covers the page until you close them.
+  toolbar, three folder tabs (Look, Model, Scene) and an export section that stays in view on every tab.
+  Each section is a raised card with a title strip, lying in a darker tray that scrolls. The ones with a
+  plus or minus box, such as Pixels, Tape and Transform, fold and start closed. On small screens the panel
+  sits below the viewer, and opening the export options covers the page until you close them.
 
 ## License
 Two licenses, in `LICENSE`:

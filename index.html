@@ -36,7 +36,7 @@
       <div class="bl" id="osdTime">0:00:00</div>
     </div>
     <div class="status" id="status">LOADING TAPE…</div>
-    <div class="drop" id="drop" hidden>DROP YOUR MODEL<br>.GLB · .GLTF · .FBX · .OBJ<br><small>OR A PROJECT, A BACKDROP IMAGE,<br>OR A PNG SAVED HERE, FOR ITS LOOK</small></div>
+    <div class="drop" id="drop" hidden>DROP YOUR MODEL<br>.GLB · .GLTF · .FBX · .OBJ<br><small>OR AN ANIMATION FOR IT, A PROJECT, A BACKDROP IMAGE,<br>OR A PNG SAVED HERE, FOR ITS LOOK</small></div>
     <div class="busy" id="busy" hidden></div>
     <button class="rackToggle" id="rackToggle" type="button" aria-controls="rack">Controls</button>
     <button class="rackToggle" id="b-embed-pause" type="button" hidden>Play</button>
@@ -62,63 +62,82 @@
       <button type="button" role="tab" id="tab-scene" aria-controls="page-scene" aria-selected="false" tabindex="-1">Scene</button>
     </div>
 
-    <div class="pages">
+    <div class="sheet"><div class="pages">
       <div class="page" role="tabpanel" id="page-look" aria-labelledby="tab-look">
-        <fieldset>
-          <legend>Look</legend>
-          <p class="chip-label" id="lbl-classic">Classic</p>
-          <div class="presets" role="group" aria-labelledby="lbl-classic">
-            <button class="chip" type="button" data-preset="glitter">Glitter</button>
-            <button class="chip" type="button" data-preset="vhs">VHS</button>
-            <button class="chip" type="button" data-preset="ps1">PS1</button>
-            <button class="chip" type="button" data-preset="gameboy">Game Boy</button>
-            <button class="chip" type="button" data-preset="arcade">Arcade</button>
-            <button class="chip" type="button" data-preset="comic">Comic</button>
-            <button class="chip" type="button" data-preset="ascii">ASCII</button>
-            <button class="chip" type="button" data-preset="clean">Clean</button>
+        <div class="card" role="group" aria-labelledby="sec-looks">
+          <h2 id="sec-looks">Looks</h2>
+          <p class="chip-label" id="lbl-art">Art styles</p>
+          <div class="presets" role="group" aria-labelledby="lbl-art">
+            <button class="chip" type="button" data-preset="glitter" title="Bright, soft and grainy">Glitter</button>
+            <button class="chip" type="button" data-preset="comic" title="Printed dots and ink lines">Comic</button>
+            <button class="chip" type="button" data-preset="ascii" title="Drawn with text characters">ASCII</button>
+            <button class="chip" type="button" data-preset="clean" title="No effects">Clean</button>
           </div>
-          <p class="chip-label" id="lbl-chain">Signal chain</p>
-          <div class="presets" role="group" aria-labelledby="lbl-chain" id="combos"></div>
-        </fieldset>
+          <p class="chip-label" id="lbl-games">Game consoles</p>
+          <div class="presets" role="group" aria-labelledby="lbl-games">
+            <button class="chip" type="button" data-preset="ps1" title="Wobbly polygons and dithered color">PS1</button>
+            <button class="chip" type="button" data-combo="Game Boy" title="Four greens on a pocket screen">Game Boy</button>
+            <button class="chip" type="button" data-combo="Handheld" title="A four-color sprite with a black outline">Handheld</button>
+            <button class="chip" type="button" data-preset="arcade" title="A bright cabinet screen with scanlines">Arcade</button>
+          </div>
+          <p class="chip-label" id="lbl-tv">TV and tape</p>
+          <div class="presets" role="group" aria-labelledby="lbl-tv">
+            <button class="chip" type="button" data-preset="vhs" title="Color split, grain and tape text">VHS</button>
+            <button class="chip" type="button" data-combo="Old TV" title="A game on tape, shown on a curved television">Old TV</button>
+            <button class="chip" type="button" data-combo="Bootleg" title="A tape copied four times over">Bootleg</button>
+            <button class="chip" type="button" data-combo="Capture" title="A console recorded straight from the cable">Capture</button>
+          </div>
+        </div>
         <div id="controls"></div>
-        <fieldset>
-          <legend>My looks</legend>
+        <div class="card" role="group" aria-labelledby="sec-my-looks">
+          <h2 id="sec-my-looks">My looks</h2>
           <div class="looks" id="looks"></div>
           <div class="btns"><button class="btn" type="button" id="b-savelook">Save current look</button></div>
           <p class="hint">Saved looks stay in this browser. A PNG saved here carries its look too: open it or drop it on the viewer to use that look again.</p>
-        </fieldset>
+        </div>
       </div>
 
       <div class="page" role="tabpanel" id="page-model" aria-labelledby="tab-model" hidden>
-        <fieldset>
-          <legend>Model</legend>
+        <div class="card" role="group" aria-labelledby="sec-model">
+          <h2 id="sec-model">Model</h2>
           <p class="fname" id="fname">Glitter (sample)</p>
           <div class="btns"><button class="btn" type="button" id="b-sample">Sample character</button></div>
           <p class="hint">Press Open, or drag files onto the viewer. For .obj or .gltf, drop the model together with its .mtl/.bin and texture files. Files stay on your computer.</p>
           <p class="hint warn" id="tex-report" aria-live="polite" hidden></p>
-        </fieldset>
-        <fieldset>
-          <legend>Project</legend>
+        </div>
+        <div class="card" role="group" aria-labelledby="sec-project">
+          <h2 id="sec-project">Project</h2>
           <p class="hint" id="keep-status">Your work is kept in this browser as you go.</p>
           <div class="btns">
             <button class="btn" type="button" id="b-new">New project</button>
             <button class="btn reopen" type="button" id="b-reopen" hidden></button>
           </div>
           <p class="hint">Save makes one file with the model, images, look and camera. Open it here to carry on, on any computer.</p>
-        </fieldset>
-        <fieldset>
-          <legend>Animation</legend>
+        </div>
+        <div class="card" role="group" aria-labelledby="sec-animation">
+          <h2 id="sec-animation">Animation</h2>
           <div class="row"><label for="c-anim">Animation</label><select id="c-anim"></select></div>
+          <div class="btns"><button class="btn" type="button" id="b-motion">Add animations…</button><button class="btn" type="button" id="b-motion-del" hidden>Remove</button><input type="file" id="motionfile" accept=".fbx,.glb" multiple hidden></div>
+          <p class="hint">Adds a walk, a dance or an idle from another .fbx or .glb file, such as one from Mixamo, to a model with a body.</p>
           <div class="row"><label for="c-speed">Animation speed</label><output aria-live="off" id="c-speed-o"></output><input type="range" id="c-speed" min="0.25" max="2" step="0.05"></div>
-        </fieldset>
-        <fieldset>
-          <legend>Orientation</legend>
+        </div>
+        <div class="card" role="group" aria-labelledby="sec-eyes">
+          <h2 id="sec-eyes">Eyes</h2>
+          <div id="eye-options" hidden>
+            <div class="row"><label for="c-eyes">Eyes</label><select id="c-eyes"><option value="blink">Blinking</option><option value="open">Open</option><option value="half">Half closed</option><option value="shut">Closed</option></select></div>
+            <div class="row" id="blink-row"><label for="c-blink">Blink about every</label><output aria-live="off" id="c-blink-o"></output><input type="range" id="c-blink" min="2" max="10" step="0.5"></div>
+          </div>
+          <div class="btns"><button class="btn" type="button" id="b-eyes">Add eye pictures…</button><input type="file" id="eyefile" accept="image/*" multiple hidden></div>
+          <p class="hint">Copies of the model's texture where only the eyes change, such as half closed and closed. Choose them together. The app finds the eyes and puts them in order.</p>
+        </div>
+        <div class="card" role="group" aria-labelledby="sec-orientation">
+          <h2 id="sec-orientation">Orientation</h2>
           <label class="toggle" for="c-upright">Auto-fix upside down<input type="checkbox" id="c-upright"></label>
           <div class="btns">
             <button class="btn" type="button" id="b-flip">Flip 180°</button>
             <button class="btn" type="button" id="b-turn">Turn around</button>
           </div>
-        </fieldset>
+        </div>
         <details class="group" id="transform-group">
           <summary>Transform</summary>
           <div class="group-body">
@@ -160,15 +179,15 @@
       </div>
 
       <div class="page" role="tabpanel" id="page-scene" aria-labelledby="tab-scene" hidden>
-        <fieldset>
-          <legend>Camera</legend>
+        <div class="card" role="group" aria-labelledby="sec-camera">
+          <h2 id="sec-camera">Camera</h2>
           <div class="row"><label for="c-framing">Framing</label>
             <select id="c-framing"><option value="full">Full body</option><option value="bust">Waist up</option><option value="face">Head</option></select></div>
           <label class="toggle" for="c-autorotate">Auto-rotate<input type="checkbox" id="c-autorotate"></label>
           <div class="btns"><button class="btn" type="button" id="b-reset">Reset camera</button></div>
-        </fieldset>
-        <fieldset>
-          <legend>Backdrop</legend>
+        </div>
+        <div class="card" role="group" aria-labelledby="sec-backdrop">
+          <h2 id="sec-backdrop">Backdrop</h2>
           <div class="row"><label for="c-bgmode">Backdrop</label>
             <select id="c-bgmode"><option value="color">Color</option><option value="image">Flat image</option><option value="sky">Panoramic sky</option></select></div>
           <div class="row"><label for="c-bg">Backdrop color</label><input type="color" id="c-bg"></div>
@@ -178,9 +197,9 @@
       </div>
       <p class="hint" id="bg-image-name" hidden></p>
           <div class="btns"><button class="btn" type="button" id="b-bgimg">Backdrop image…</button><input type="file" id="bgfile" accept="image/*" hidden></div>
-        </fieldset>
-        <fieldset>
-          <legend>Floor</legend>
+        </div>
+        <div class="card" role="group" aria-labelledby="sec-floor">
+          <h2 id="sec-floor">Floor</h2>
       <div class="row"><label for="c-floor">Floor</label>
         <select id="c-floor"><option value="off">Off</option><option value="grid">Grid</option><option value="checker">Checker</option><option value="image">Image</option></select></div>
       <div class="row"><label for="c-floorcolor">Floor color</label><input type="color" id="c-floorcolor"></div>
@@ -189,7 +208,7 @@
         <p class="hint">Larger values make each tile bigger. Image proportions stay the same.</p>
       </div>
           <div class="btns"><button class="btn" type="button" id="b-floorimg">Floor image…</button><input type="file" id="floorfile" accept="image/*" hidden></div>
-        </fieldset>
+        </div>
         <details class="group">
           <summary>Embed on a website</summary>
           <div class="group-body">
@@ -199,9 +218,10 @@
           </div>
         </details>
       </div>
-    </div>
+    </div></div>
 
     <section class="dock" aria-label="Export">
+      <button class="dock-toggle" type="button" id="b-options" aria-expanded="false" aria-controls="export-options"><b>Export</b><span id="x-summary"></span></button>
       <div id="export-options" hidden>
         <div class="row"><label for="x-shape">Shape</label>
           <select id="x-shape"><option value="1">Square</option><option value="0.8">Portrait 4:5</option><option value="1.7778">Wide 16:9</option><option value="screen">Match viewer</option></select></div>
@@ -216,8 +236,34 @@
         <div class="row"><label for="x-loop">GIF / video loop</label>
           <select id="x-loop"><option value="spin">One full turn</option><option value="anim">Animation only</option></select></div>
         <p class="hint" id="x-info"></p>
+        <div class="sheet-options" id="sheet-options" role="group" aria-labelledby="lbl-sheet" hidden>
+          <p class="chip-label" id="lbl-sheet">Sprite sheet for games</p>
+          <div class="row"><label for="x-dirs">Directions (rows)</label>
+            <select id="x-dirs"><option value="1">1, this view</option><option value="4" selected>4</option><option value="8">8</option></select></div>
+          <div id="clip-list" hidden>
+            <span id="x-clips-name">Animations on this sheet</span>
+            <div id="x-clips" role="radiogroup" aria-labelledby="x-clips-name"></div>
+          </div>
+          <div class="btns sheet-buttons"><button class="btn" type="button" id="b-clip-add">Add another animation</button><button class="btn" type="button" id="b-clip-del" hidden>Remove</button></div>
+          <div class="row" id="clip-name-row" hidden><label for="x-clip-name">Name</label><input type="text" id="x-clip-name" maxlength="24" autocomplete="off" spellcheck="false"></div>
+          <div class="row"><label for="x-anim">Animation</label><select id="x-anim"></select></div>
+          <div class="row"><label for="x-frames">Animation frames (columns)</label>
+            <select id="x-frames"><option value="1">1</option><option value="4" selected>4</option><option value="6">6</option><option value="8">8</option><option value="12">12</option></select></div>
+          <div id="x-range">
+            <div class="row"><label for="x-from">Start of the animation part</label><output aria-live="off" id="x-from-o"></output><input type="range" id="x-from" min="0" max="100" step="0.5" value="0"></div>
+            <div class="row"><label for="x-to">End of the animation part</label><output aria-live="off" id="x-to-o"></output><input type="range" id="x-to" min="0" max="100" step="0.5" value="100"></div>
+            <p class="hint">Drag to see each pose. For a smooth loop, end on a pose that matches the start.</p>
+          </div>
+          <div class="row"><label for="x-rate">Preview speed</label>
+            <select id="x-rate"><option value="4">4 per second</option><option value="8" selected>8 per second</option><option value="12">12 per second</option><option value="true">As animated</option></select></div>
+          <div id="sheet-preview" hidden>
+            <div class="sheet-play"><canvas id="sheet-play" role="img" width="8" height="8"></canvas></div>
+            <p class="hint" id="sheet-facts"></p>
+          </div>
+          <div class="btns sheet-buttons"><button class="btn" type="button" id="b-preview">Preview</button><button class="btn" type="button" id="b-sheet">Save sprite sheet</button></div>
+          <p class="hint">A transparent PNG at its true size, one pixel per pixel. Every cell is the same size and starts from the view you see now.</p>
+        </div>
       </div>
-      <button class="dock-toggle" type="button" id="b-options" aria-expanded="false" aria-controls="export-options"><b>Export</b><span id="x-summary"></span></button>
       <div class="dock-buttons">
         <button class="btn primary" type="button" id="b-png">Save PNG</button>
         <button class="btn" type="button" id="b-gif">Save GIF</button>

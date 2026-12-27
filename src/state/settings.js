@@ -1,7 +1,9 @@
 // Everything a user can set: defaults, presets, and SCHEMA, the list the panel is built from.
 import { MACHINES, TAPES, SCREENS } from '../engine/devices.js';
+import { SPRITE_COLORS, SPRITE_LIGHTS, SPRITE_EDGES } from '../engine/sprite-colors.js';
 
 // Presets are classic looks, so choosing one always leaves the signal chain.
+// `gameboy` has no button any more (the Game Boy look is in COMBOS), but projects made with it still open.
 const BASE_FX = { engine: 'classic', separate: 0, affine: 0, fog: 0, palette: 'off', palMatch: 'auto', style: 'normal', cell: 8, outline: 0, outlineColor: '#101014', paper: '#f1ecdf', crt: 0, glow: 0, mask: 0 };
 export const PRESETS = {
   vhs:     { ...BASE_FX, pixel: 3, wobble: 0.2, crisp: true,  levels: 16, dither: 0.25, sat: 1.4, contrast: 1.05, shading: 'flat', chroma: 3.5, bleed: 0.6,  grain: 0.45, scan: 0.15, jitter: 0.35, vignette: 0.3,  osd: true },
@@ -20,16 +22,18 @@ export const PALETTES = {
   cga:    { name: 'CGA', match: 'color', colors: ['#000000', '#55ffff', '#ff55ff', '#ffffff'] },
   pico:   { name: 'PICO-8', match: 'color', colors: ['#000000', '#1d2b53', '#7e2553', '#008751', '#ab5236', '#5f574f', '#c2c3c7', '#fff1e8', '#ff004d', '#ffa300', '#ffec27', '#00e436', '#29adff', '#83769c', '#ff77a8', '#ffccaa'] },
 };
-export const SCENE_DEFAULTS = { preset: 'glitter', anim: 0, framing: 'bust', autorotate: false, upright: true, bg: '#36363a', flipX: false, turnY: false, speed: 1,
+export const SCENE_DEFAULTS = { preset: 'glitter', anim: 0, framing: 'bust', autorotate: false, upright: true, bg: '#36363a', flipX: false, turnY: false, speed: 1, eyes: 'blink', blinkEvery: 4,
   bgMode: 'color', skyRotation: 0, floor: 'off', floorColor: '#4a4a52', tileSize: 1,
   posX: 0, posY: 0, posZ: 0, rotX: 0, rotY: 0, rotZ: 0,
   scaleX: 1, scaleY: 1, scaleZ: 1, customPal: [], fixedScale: true };
 // Signal chain (V2 prototype): one device per stage. See src/engine/signal-chain.js.
-export const CHAIN_DEFAULTS = { machine: 'ps1', machineAmt: 0.5, tape: 'vhs', tapeAmt: 0.5, copies: 1, screen: 'crt', screenAmt: 0.5 };
+const SPRITE_DEFAULTS = { sprite: 'own', spriteTints: 6, spriteLines: 120, spriteLight: 'left', spriteEdge: 'black' };
+export const CHAIN_DEFAULTS = { ...SPRITE_DEFAULTS, machine: 'ps1', machineAmt: 0.5, tape: 'vhs', tapeAmt: 0.5, copies: 1, screen: 'crt', screenAmt: 0.5 };
 // `separate` is on where a few shades or characters have to carry the whole picture.
 export const COMBOS = {
   'Old TV':     { ...CHAIN_DEFAULTS, osd: true, separate: 0 },
-  'Handheld':   { machine: 'gameboy', machineAmt: 0.5, tape: 'direct', tapeAmt: 0.5, copies: 1, screen: 'lcd', screenAmt: 0.5, osd: false, separate: 0.6 },
+  'Game Boy':   { machine: 'gameboy', machineAmt: 0.5, tape: 'direct', tapeAmt: 0.5, copies: 1, screen: 'lcd', screenAmt: 0.5, osd: false, separate: 0.6 },
+  'Handheld':   { ...SPRITE_DEFAULTS, machine: 'sprite', machineAmt: 0.5, tape: 'direct', tapeAmt: 0.5, copies: 1, screen: 'flat', screenAmt: 0.5, osd: false, separate: 0 },
   'Bootleg':    { machine: 'ps1', machineAmt: 0.5, tape: 'vhs', tapeAmt: 0.6, copies: 4, screen: 'crt', screenAmt: 0.5, osd: true, separate: 0 },
   'Capture':    { machine: 'ps1', machineAmt: 0.5, tape: 'direct', tapeAmt: 0.5, copies: 1, screen: 'flat', screenAmt: 0.5, osd: false, separate: 0 },
 };
@@ -37,7 +41,14 @@ const optionsOf = (table) => Object.entries(table).map(([k, d]) => [k, d.name]);
 export const SCHEMA = [
   // Set by choosing a look, never shown as a control; listed so saved looks keep it.
   { group: 'Engine', internal: true, items: [{ key: 'engine', type: 'select', options: [['classic', 'Classic'], ['chain', 'Signal chain']] }] },
-  { group: 'Signal chain', items: [
+  { group: 'Sprite', items: [
+    { key: 'sprite', label: 'Colors', type: 'select', options: optionsOf(SPRITE_COLORS) },
+    { key: 'spriteTints', label: 'Colors taken from the model', min: 1, max: 8, step: 1 },
+    { key: 'spriteLines', label: 'Picture height in pixels', min: 48, max: 240, step: 8, fmt: v => v + 'px' },
+    { key: 'spriteLight', label: 'Light', type: 'select', options: optionsOf(SPRITE_LIGHTS) },
+    { key: 'spriteEdge', label: 'Outline', type: 'select', options: optionsOf(SPRITE_EDGES) },
+  ]},
+  { group: 'Hardware', items: [
     { key: 'machine', label: '1. Machine', type: 'select', options: optionsOf(MACHINES) },
     { key: 'machineAmt', label: 'Machine quirks', min: 0, max: 1, step: 0.05 },
     { key: 'tape', label: '2. Tape', type: 'select', options: optionsOf(TAPES) },

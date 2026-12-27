@@ -17,6 +17,8 @@
   --dim: #505050;
   --line: #858585;
   --accent: #000080;
+  --tray: #868686;
+  --strip: #b0b0bc;
   --light: #fff;
   --shadow: #808080;
   --raised: inset 1px 1px #fff, inset -1px -1px #404040, inset 2px 2px #dfdfdf, inset -2px -2px #808080;
@@ -31,7 +33,8 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--fo
 .app { position: relative; height: 100%; height: 100dvh; display: flex; gap: 6px; padding: 6px; box-sizing: border-box; box-shadow: var(--raised); }
 .stage { position: relative; flex: 1; min-width: 0; height: 100%; overflow: hidden; touch-action: none; background: #36363a; }
 .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: var(--sunken); z-index: 7; }
-.stage canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+/* Out of the flow, so an export drawing at its own size can't stretch the viewer on a phone. */
+.stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; cursor: grab; }
 .stage canvas:active { cursor: grabbing; }
 
 /* The tape display belongs to the artwork, independent of the app theme. */
@@ -46,35 +49,67 @@ body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--fo
 
 /* The control panel is a small desktop window: title bar, toolbar, tabbed pages, and an export strip
    that never scrolls away. Only .pages scrolls. */
-.rack { width: 312px; flex: none; height: 100%; background: var(--panel); padding: 4px; box-sizing: border-box; display: flex; flex-direction: column; box-shadow: var(--raised); min-height: 0; }
+.rack { width: 336px; flex: none; height: 100%; background: var(--panel); padding: 4px; box-sizing: border-box; display: flex; flex-direction: column; box-shadow: var(--raised); min-height: 0; }
 .rack > * { flex-shrink: 0; }
-.toolbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; padding: 8px 6px; }
+.toolbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; padding: 8px 4px 10px; }
 .toolbar .btn { padding: 6px 2px; }
-.tabs { display: flex; padding: 2px 6px 0; position: relative; z-index: 1; }
-.tabs [role=tab] { font: 400 12px var(--font-ui); color: var(--fg); background: var(--bg); border: 0; border-radius: 3px 3px 0 0; padding: 6px 14px 7px; min-height: 28px; margin-top: 2px; cursor: pointer;
-  box-shadow: inset 1px 1px #fff, inset -1px 0 #404040, inset 2px 2px #dfdfdf, inset -2px 0 #808080; }
-.tabs [role=tab][aria-selected=true] { font-weight: 700; margin: 0 -2px -2px; padding: 7px 17px 10px; }
+/* Folder tabs: one shape for all three. The open one stands 3px higher and joins the sheet below it.
+   Their icons are one set too: black outline, white and two teals, lit from the upper left. */
+.tabs { display: flex; align-items: flex-end; gap: 1px; position: relative; z-index: 1; }
+.tabs [role=tab] { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 30px; margin: 0; padding: 4px 6px; border: 0; border-radius: 3px 3px 0 0;
+  font: 700 12px var(--font-ui); color: #404040; background: #b4b4b4; cursor: pointer; box-shadow: inset 1px 1px #fff, inset -1px 0 #404040, inset 2px 2px #dfdfdf, inset -2px 0 #808080; }
+.tabs [role=tab]::before { content: ""; width: 16px; height: 14px; flex: none; }
+#tab-look::before { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' shape-rendering='crispEdges'%3E%3Cpath fill='%23202020' d='M5 0h6v1h-6zM3 1h2v1h-2zM11 1h2v1h-2zM2 2h1v1h-1zM13 2h1v1h-1zM1 3h1v1h-1zM14 3h1v1h-1zM1 4h1v1h-1zM14 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM8 8h3v1h-3zM14 8h1v1h-1zM1 9h1v1h-1zM7 9h1v1h-1zM11 9h3v1h-3zM1 10h1v1h-1zM7 10h1v1h-1zM2 11h1v1h-1zM8 11h1v1h-1zM3 12h1v1h-1zM8 12h1v1h-1zM4 13h4v1h-4z'/%3E%3Cpath fill='%23ffffff' d='M5 1h6v1h-6zM3 2h3v1h-3zM8 2h5v1h-5zM2 3h4v1h-4zM8 3h2v1h-2zM12 3h2v1h-2zM2 4h1v1h-1zM5 4h5v1h-5zM12 4h2v1h-2zM1 5h2v1h-2zM5 5h10v1h-10zM1 6h10v1h-10zM13 6h2v1h-2zM1 7h1v1h-1zM4 7h7v1h-7zM13 7h2v1h-2zM1 8h1v1h-1zM4 8h4v1h-4zM11 8h3v1h-3zM2 9h5v1h-5zM2 10h2v1h-2zM6 10h1v1h-1zM3 11h1v1h-1zM6 11h2v1h-2zM4 12h4v1h-4z'/%3E%3Cpath fill='%2340a8a8' d='M6 2h2v1h-2zM6 3h2v1h-2zM3 4h2v1h-2zM3 5h2v1h-2zM11 6h2v1h-2zM11 7h2v1h-2z'/%3E%3Cpath fill='%23106868' d='M10 3h2v1h-2zM10 4h2v1h-2zM2 7h2v1h-2zM2 8h2v1h-2zM4 10h2v1h-2zM4 11h2v1h-2z'/%3E%3C/svg%3E"); }
+#tab-model::before { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' shape-rendering='crispEdges'%3E%3Cpath fill='%23202020' d='M7 0h2v1h-2zM5 1h2v1h-2zM9 1h2v1h-2zM3 2h2v1h-2zM11 2h2v1h-2zM1 3h2v1h-2zM13 3h2v1h-2zM1 4h3v1h-3zM12 4h3v1h-3zM1 5h1v1h-1zM4 5h2v1h-2zM10 5h2v1h-2zM14 5h1v1h-1zM1 6h1v1h-1zM6 6h4v1h-4zM14 6h1v1h-1zM1 7h1v1h-1zM7 7h2v1h-2zM14 7h1v1h-1zM1 8h1v1h-1zM7 8h2v1h-2zM14 8h1v1h-1zM1 9h1v1h-1zM7 9h2v1h-2zM14 9h1v1h-1zM2 10h2v1h-2zM7 10h2v1h-2zM12 10h2v1h-2zM4 11h2v1h-2zM7 11h2v1h-2zM10 11h2v1h-2zM6 12h4v1h-4z'/%3E%3Cpath fill='%23ffffff' d='M7 1h2v1h-2zM5 2h6v1h-6zM3 3h10v1h-10zM4 4h8v1h-8zM6 5h4v1h-4z'/%3E%3Cpath fill='%2340a8a8' d='M2 5h2v1h-2zM2 6h4v1h-4zM2 7h5v1h-5zM2 8h5v1h-5zM2 9h5v1h-5zM4 10h3v1h-3zM6 11h1v1h-1z'/%3E%3Cpath fill='%23106868' d='M12 5h2v1h-2zM10 6h4v1h-4zM9 7h5v1h-5zM9 8h5v1h-5zM9 9h5v1h-5zM9 10h3v1h-3zM9 11h1v1h-1z'/%3E%3C/svg%3E"); }
+#tab-scene::before { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' shape-rendering='crispEdges'%3E%3Cpath fill='%23202020' d='M0 0h16v1h-16zM0 1h1v1h-1zM15 1h1v1h-1zM0 2h1v1h-1zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM5 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM4 5h1v1h-1zM6 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM3 6h1v1h-1zM7 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM2 7h1v1h-1zM8 7h1v1h-1zM10 7h2v1h-2zM15 7h1v1h-1zM0 8h2v1h-2zM9 8h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM8 9h1v1h-1zM13 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM7 10h1v1h-1zM14 10h2v1h-2zM0 11h1v1h-1zM6 11h1v1h-1zM15 11h1v1h-1zM0 12h1v1h-1zM5 12h1v1h-1zM15 12h1v1h-1zM0 13h16v1h-16z'/%3E%3Cpath fill='%23ffffff' d='M11 2h2v1h-2zM10 3h4v1h-4zM10 4h4v1h-4zM5 5h1v1h-1zM11 5h2v1h-2zM4 6h2v1h-2zM3 7h2v1h-2zM2 8h2v1h-2zM10 8h1v1h-1zM1 9h2v1h-2zM9 9h1v1h-1zM1 10h1v1h-1zM8 10h1v1h-1zM7 11h1v1h-1zM6 12h1v1h-1z'/%3E%3Cpath fill='%2340a8a8' d='M1 1h14v1h-14zM1 2h10v1h-10zM13 2h2v1h-2zM1 3h9v1h-9zM14 3h1v1h-1zM1 4h4v1h-4zM6 4h4v1h-4zM14 4h1v1h-1zM1 5h3v1h-3zM7 5h4v1h-4zM13 5h2v1h-2zM1 6h2v1h-2zM8 6h7v1h-7zM1 7h1v1h-1zM9 7h1v1h-1zM12 7h3v1h-3zM13 8h2v1h-2zM14 9h1v1h-1z'/%3E%3Cpath fill='%23106868' d='M6 6h1v1h-1zM5 7h3v1h-3zM4 8h5v1h-5zM11 8h1v1h-1zM3 9h5v1h-5zM10 9h3v1h-3zM2 10h5v1h-5zM9 10h5v1h-5zM1 11h5v1h-5zM8 11h7v1h-7zM1 12h4v1h-4zM7 12h8v1h-8z'/%3E%3C/svg%3E"); }
+.tabs [role=tab]:hover { background: #bebebe; }
+.tabs [role=tab][aria-selected=true] { min-height: 35px; margin-bottom: -2px; padding-bottom: 6px; color: var(--accent); background: var(--panel); }
 .tabs [role=tab]:focus-visible { outline: 1px dashed var(--accent); outline-offset: -6px; }
-.pages { flex: 1 1 0; min-height: 0; overflow-y: auto; box-shadow: var(--raised); margin: 0 2px; padding: 2px; scrollbar-color: #aaa #dfdfdf; scrollbar-width: auto; }
-.page { display: flex; flex-direction: column; gap: 14px; padding: 12px 10px 16px; }
-.chip-label { margin: 0 0 -5px; font-size: 11px; color: var(--dim); }
-.dock { padding: 8px 6px 6px; }
-.dock-toggle { font: 400 11px var(--font-ui); color: var(--fg); background: none; border: 0; width: 100%; min-height: 24px; padding: 2px 2px 7px; display: flex; align-items: baseline; gap: 8px; cursor: pointer; text-align: left; }
-.dock-toggle b { font-size: 12px; }
-.dock-toggle span { flex: 1; min-width: 0; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The sheet frames a sunken tray. Sections are cards lying in the tray, and only the tray scrolls. */
+.sheet { flex: 1 1 0; min-height: 0; display: flex; padding: 7px; box-shadow: var(--raised); }
+.pages { flex: 1; min-width: 0; overflow-y: auto; background: var(--tray); border: 2px solid; border-color: #606060 #fff #fff #606060; scrollbar-color: #c6c6c6 #9c9c9c; scrollbar-width: auto; }
+.page { display: flex; flex-direction: column; gap: 8px; padding: 7px; }
+.chip-label { margin: 0 0 -6px; font-size: 11px; color: var(--dim); }
+.dock { margin-top: 6px; padding: 3px 3px 8px; box-shadow: var(--raised); }
+.dock-toggle { font: 400 11px var(--font-ui); color: var(--fg); background: var(--strip); border: 0; width: 100%; min-height: 26px; padding: 4px 8px; display: flex; align-items: center; gap: 8px; cursor: pointer; text-align: left; }
+.dock-toggle b { font-size: 12px; color: var(--accent); }
+.dock-toggle span { flex: 1; min-width: 0; color: #303030; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-toggle::after { content: "Options ▴"; }
 .dock-toggle[aria-expanded=true]::after { content: "Close ▾"; }
-.dock-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.dock-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; padding: 9px 7px 2px; }
 .dock-buttons .btn { padding: 8px 2px; }
-#export-options { display: flex; flex-direction: column; gap: 8px; border: 2px groove #eee; padding: 10px; margin-bottom: 6px; max-height: 40vh; overflow-y: auto; }
+#export-options { display: flex; flex-direction: column; gap: 8px; padding: 10px 8px; max-height: 40vh; overflow-y: auto; border-bottom: 1px solid #808080; box-shadow: 0 1px #fff; }
 .rack h1 { font-family: var(--font-ui); font-weight: 700; font-size: 15px; line-height: 1.4; margin: 0; padding: 6px 8px; color: #fff; background: var(--accent); }
-fieldset { border: 2px groove #eee; padding: 12px 10px; margin: 0; display: flex; flex-direction: column; gap: 11px; min-width: 0; }
-legend { font-size: 12px; font-weight: 700; color: var(--fg); padding: 0 5px; }
-#controls { display: flex; flex-direction: column; gap: 16px; }
+/* A section: a raised card with its name on a strip. The ones that fold are <details>, the rest .card. */
+.card, .group { border: 0; margin: 0; min-width: 0; background: var(--panel); box-shadow: var(--raised); }
+.card { padding: 3px 11px 13px; display: flex; flex-direction: column; gap: 11px; }
+.card h2, .group summary { box-sizing: border-box; min-height: 26px; padding: 4px 8px; background: var(--strip); color: var(--accent); font-size: 12px; font-weight: 700; line-height: 18px; }
+.card h2 { margin: 0 -8px; }
+.sprite-palette { display: flex; flex-direction: column; gap: 8px; }
+.sheet-options { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 10px; border-top: 1px solid #808080; box-shadow: inset 0 1px #fff; }
+#x-range, #eye-options { display: flex; flex-direction: column; gap: 10px; }
+#clip-list { display: flex; flex-direction: column; gap: 6px; }
+/* A sunken list, like picking a file in an old dialog. */
+#x-clips { position: relative; height: 92px; overflow-y: auto; padding: 2px; background: #fff; box-shadow: var(--sunken); }
+#x-clips label { display: block; position: relative; cursor: pointer; }
+#x-clips input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#x-clips span { display: block; padding: 3px 4px; font: 400 11px/16px var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#x-clips input:checked + span { color: #fff; background: #000080; }
+#x-clips input:focus-visible + span { outline: 1px dotted #fff; outline-offset: -2px; }
+#x-clips input:focus-visible:not(:checked) + span { outline-color: #202020; }
+#x-clip-name { width: 158px; font: 400 11px var(--font-ui); color: var(--fg); background: #fff; border: 0; box-shadow: var(--sunken); padding: 0 6px; height: 26px; border-radius: 0; min-width: 0; }
+.sheet-buttons .btn { flex: 1 1 auto; }
+#sheet-preview { display: flex; flex-direction: column; gap: 6px; }
+/* The checks stand for transparent, as in the paint programs this panel is dressed like. */
+.sheet-play { border: 2px solid; border-color: #606060 #fff #fff #606060; background: repeating-conic-gradient(#8f8f98 0 25%, #a4a4ac 0 50%) 0 0 / 16px 16px; }
+.sheet-play canvas { display: block; margin: 0 auto; image-rendering: pixelated; }
+#sheet-preview.stale .sheet-play { opacity: .45; }
+.sheet-options .chip-label { margin: 0; font-weight: 700; color: var(--fg); }
+#controls { display: flex; flex-direction: column; gap: 8px; }
 .presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 .btn, .chip, .rackToggle, .look button { font: 400 12px var(--font-ui); color: var(--fg); background: var(--bg); border: 0; box-shadow: var(--raised); cursor: pointer; border-radius: 0; min-height: 30px; }
 .btn { padding: 8px 10px; }
-.chip { font-size: 11px; padding: 8px 2px; }
+.chip { font-size: 11px; padding: 8px 2px; white-space: nowrap; }
 .btn:hover:not(:disabled), .chip:hover, .rackToggle:hover, .look button:hover { background: #d4d4d4; }
 .btn:active:not(:disabled), .chip:active, .rackToggle:active, .look button:active { box-shadow: var(--sunken); }
 .chip[aria-pressed="true"] { background: #dfdfdf; box-shadow: var(--sunken); font-weight: 700; color: var(--accent); }
@@ -102,6 +137,9 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 22px; background: var
 .toggle input { appearance: none; -webkit-appearance: none; width: 17px; height: 17px; border: 0; border-radius: 0; position: relative; margin: 0; background: #fff; box-shadow: var(--sunken); cursor: pointer; flex: none; }
 .toggle input:checked::after { content: ""; position: absolute; left: 5px; top: 3px; width: 4px; height: 7px; border: solid #202020; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 select, input[type=color] { font: 400 11px var(--font-ui); color: var(--fg); background: #fff; border: 0; box-shadow: var(--sunken); padding: 6px; border-radius: 0; max-width: 158px; min-width: 0; }
+/* Drawn here because Safari otherwise swaps in its own glossy rounded menu. */
+select { -webkit-appearance: none; appearance: none; height: 26px; padding: 0 25px 0 6px; text-overflow: ellipsis; cursor: pointer;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='22' shape-rendering='crispEdges'%3E%3Cpath fill='%23404040' d='M0 0h17v22H0z'/%3E%3Cpath fill='%23fff' d='M0 0h16v21H0z'/%3E%3Cpath fill='%23808080' d='M1 1h15v20H1z'/%3E%3Cpath fill='%23c6c6c6' d='M1 1h14v19H1z'/%3E%3Cpath fill='%23202020' d='M5 9h7v1H5zM6 10h5v1H6zM7 11h3v1H7zM8 12h1v1H8z'/%3E%3C/svg%3E") no-repeat right 2px center; }
 input[type=color] { width: 44px; height: 28px; padding: 4px; background: var(--bg); }
 .hint { color: var(--dim); font-size: 11px; line-height: 1.6; margin: 0; }
 .hint.warn { color: #0000ee; border-left: 2px solid #0000ee; padding-left: 8px; margin-top: 8px; overflow-wrap: anywhere; }
@@ -113,12 +151,16 @@ kbd { font: 10px var(--font-ui); background: var(--bg); box-shadow: var(--raised
 .look { display: inline-flex; align-items: stretch; }
 .look button { padding: 6px 8px; }
 .look button + button { color: var(--dim); padding: 6px 7px; }
-.group { box-shadow: var(--raised); }
-.group summary { list-style: none; padding: 10px; font-weight: 700; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.group { padding: 3px; }
+.group summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
 .group summary::-webkit-details-marker { display: none; }
-.group summary::after { content: "Show"; font-weight: 400; font-size: 11px; color: var(--dim); }
-.group[open] summary::after { content: "Hide"; }
-.group-body { display: flex; flex-direction: column; gap: 12px; padding: 2px 10px 12px; }
+.group summary:hover { background: #bcbcc8; }
+/* The plus and minus box of an old file tree. */
+.group summary::before { content: ""; box-sizing: border-box; width: 11px; height: 11px; flex: none; border: 1px solid #505050; --ink: linear-gradient(#000, #000);
+  background: var(--ink) center / 5px 1px no-repeat, var(--ink) center / 1px 5px no-repeat, #fff; }
+.group[open] summary::before { background: var(--ink) center / 5px 1px no-repeat, #fff; }
+.group summary:focus-visible { outline-offset: -4px; }
+.group-body { display: flex; flex-direction: column; gap: 12px; padding: 11px 8px 10px; }
 textarea.out { width: 100%; box-sizing: border-box; height: 150px; font: 11px ui-monospace, Menlo, monospace; background: #fff; color: var(--fg); border: 0; padding: 8px; box-shadow: var(--sunken); resize: vertical; }
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: #ffffdf; color: var(--fg); font: 12px var(--font-ui); border: 1px solid #404040; padding: 10px 14px; box-shadow: 2px 2px rgba(0,0,0,.3); z-index: 10; max-width: calc(100vw - 48px); }
 .rackToggle { position: absolute; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 5; padding: 8px 14px; }
@@ -137,19 +179,35 @@ textarea.out { width: 100%; box-sizing: border-box; height: 150px; font: 11px ui
 
 @media (max-width: 760px) {
   .app { flex-direction: column; gap: 4px; padding: 4px; }
-  /* The panel may shrink past its 50% so the viewport always keeps a usable height. */
+  /* The panel may shrink past its 58% so the viewport always keeps a usable height. */
   .stage { flex: 1 1 auto; height: auto; min-height: 160px; }
-  .rack { width: 100%; height: auto; flex: 0 1 50%; min-height: 200px; }
+  .rack { width: 100%; height: auto; flex: 0 1 58%; min-height: 200px; }
   .toolbar { padding: 6px; }
-  .page { padding-top: 10px; }
-  .dock { padding-top: 6px; }
+  .rack h1 { font-size: 13px; padding: 3px 8px; }
+  .sheet { padding: 4px; }
+  .dock { margin-top: 4px; padding-bottom: 5px; }
+  .dock-buttons { padding-top: 6px; }
   #export-options { max-height: 24vh; }
   .osd { font-size: 22px; }
 }
 
+/* Narrower than any phone, such as a browser docked beside another window: spend the margins on the buttons. */
+@media (max-width: 340px) {
+  .sheet { padding: 3px; }
+  .page { padding: 4px; gap: 6px; }
+  .card { padding-inline: 8px; }
+  .card h2 { margin: 0 -5px; }
+  .group-body { padding-inline: 5px; }
+  .presets { gap: 3px; }
+  .chip { padding-inline: 0; }
+  .toolbar { gap: 3px; padding-inline: 3px; }
+  .toolbar .btn { font-size: 11px; padding-inline: 0; }
+}
+@media (max-width: 300px) { .chip { font-size: 10px; } }
+
 /* No room for a page and the export options at once: the options take the page's place. */
 @media (max-width: 760px), (max-height: 640px) {
-  .options-open :is(.tabs, .pages) { display: none; }
+  .options-open :is(.tabs, .sheet) { display: none; }
   .options-open .dock { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
   .options-open #export-options { flex: 1 1 0; min-height: 0; max-height: none; }
 }

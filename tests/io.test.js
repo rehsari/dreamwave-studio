@@ -128,6 +128,8 @@ test('file names match however the system spells them', () => {
 test('palettes parse from hex lists and GIMP files', () => {
   assert.deepEqual(parsePaletteText('#FF0000\n00ff00\n00ff00'), ['#ff0000', '#00ff00']);
   assert.deepEqual(parsePaletteText('GIMP Palette\nName: x\n#\n255   0  16 red\n  0 128 255 blue'), ['#ff0010', '#0080ff']);
-  assert.equal(parsePaletteText(Array.from({ length: 50 }, (_, i) => i.toString(16).padStart(6, '0')).join('\n')).length, 32);
+  assert.deepEqual(parsePaletteText('JASC-PAL\r\n0100\r\n2\r\n255 0 16\r\n0 128 255\r\n'), ['#ff0010', '#0080ff']);
+  assert.deepEqual(parsePaletteText(';paint.net Palette File\n;Palette Name: Decade\n;Colors: 2\nFFff0010\nFF0080ff'), ['#ff0010', '#0080ff']);
+  assert.equal(parsePaletteText(Array.from({ length: 50 }, (_, i) => i.toString(16).padStart(6, '0')).join('\n')).length, 50);
   assert.deepEqual(hexToRGB('#ff0000'), [1, 0, 0]);
 });
