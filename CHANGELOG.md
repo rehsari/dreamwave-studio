@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- Sprite sheets can come with files for game engines: animations ready to play in Godot 4, and a data file for
+  Phaser and other tools that read Aseprite's format.
+- An animation can be named even when it is the only one on the sheet.
+
 ## 2.0.0 – December 2026
 
 **Looks**

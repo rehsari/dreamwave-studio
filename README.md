@@ -17,7 +17,8 @@ Free, with nothing to install and no account. Your models never leave your compu
 ## What you can make
 
 - **Sprite sheets for games.** The Handheld look redraws your model as pixel art, then saves every direction
-  and animation frame in one transparent PNG.
+  and animation frame in one transparent PNG. Add the files for game engines and Godot or Phaser can play it
+  right away. [Here is how, for each engine](docs/sprite-sheets.md).
 - **Looping GIFs and videos** that repeat without a jump.
 - **Twelve looks to start from:** Glitter, Comic, ASCII, Clean, PS1, Game Boy, Handheld, Arcade, VHS, Old TV,
   Bootleg and Capture. Import a palette to use your own colors.

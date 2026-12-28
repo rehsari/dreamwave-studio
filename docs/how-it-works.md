@@ -137,6 +137,11 @@ sheet, each with its own part, frame count and name and its own block of rows; t
 names go into the file name. Shorter animations leave the end of their rows empty. Its eyes stay open unless **Eyes** is set
 to Half closed or Closed, which gives a matching second sheet for the game to blink with. The floor, backdrop, tape and screen are left out.
 
+**Add files for game engines** saves a zip instead, with the sheet, a JSON file in Aseprite's format and a
+SpriteFrames resource for Godot 4 (`src/io/engine-files.js`). Both are written from one list, so they always agree.
+Rows are named by where the model faces on screen, counting from the camera's angle and the model's own turn, and
+frames last as long as **Playback speed** says. [Using a sprite sheet in your game](sprite-sheets.md) has the steps for each engine.
+
 ## Projects
 
 ### Autosave

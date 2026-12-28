@@ -20,6 +20,7 @@ It has to be served over http; double-clicking `index.html` won't load the model
 | Add a slider, toggle or dropdown | add one entry to `SCHEMA` in `src/state/settings.js`, then read it in `applyAll` |
 | Change the look itself | `src/engine/signal-chain.js` (`classic-look.js` is V1, kept as it was) |
 | Change how models are posed or oriented | the *model* section of `src/app.js` |
+| Support another game engine | `src/io/engine-files.js`, then its steps in `docs/sprite-sheets.md` |
 | Change PNG / GIF / video output | the *export rendering* section of `src/app.js`, and the encoders in `src/io/` |
 
 New here? Adding a sprite palette or retuning a preset is one entry in one file.
@@ -49,7 +50,7 @@ the page never contacts another site.
 - `src/app.js` – everything that touches the page or the live scene.
 - `src/state/` – settings, presets, undo, projects, looks in PNGs and autosave.
 - `src/engine/` – the signal chain, the classic look, materials and export timing.
-- `src/io/` – GIF, video, PNG notes, palettes, zip and .gltf packing.
+- `src/io/` – GIF, video, sprite sheets, PNG notes, palettes, zip and .gltf packing.
 - `tests/` – run with `npm test` (needs Node 22, installs nothing).
 - `assets/dreamwave-studio.svg` – original logo.
 - `docs/` – how each part works, and notes on privacy and hosting.

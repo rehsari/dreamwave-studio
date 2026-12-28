@@ -142,6 +142,8 @@ select { -webkit-appearance: none; appearance: none; height: 26px; padding: 0 25
   background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='22' shape-rendering='crispEdges'%3E%3Cpath fill='%23404040' d='M0 0h17v22H0z'/%3E%3Cpath fill='%23fff' d='M0 0h16v21H0z'/%3E%3Cpath fill='%23808080' d='M1 1h15v20H1z'/%3E%3Cpath fill='%23c6c6c6' d='M1 1h14v19H1z'/%3E%3Cpath fill='%23202020' d='M5 9h7v1H5zM6 10h5v1H6zM7 11h3v1H7zM8 12h1v1H8z'/%3E%3C/svg%3E") no-repeat right 2px center; }
 input[type=color] { width: 44px; height: 28px; padding: 4px; background: var(--bg); }
 .hint { color: var(--dim); font-size: 11px; line-height: 1.6; margin: 0; }
+.hint a { color: var(--accent); }
+.hint a:focus-visible { outline: 1px dashed var(--accent); outline-offset: 2px; }
 .hint.warn { color: #0000ee; border-left: 2px solid #0000ee; padding-left: 8px; margin-top: 8px; overflow-wrap: anywhere; }
 .fname { font-size: 11px; color: var(--fg); background: #e5e5e5; box-shadow: var(--sunken); margin: 0; padding: 7px 8px; overflow-wrap: anywhere; }
 kbd { font: 10px var(--font-ui); background: var(--bg); box-shadow: var(--raised); padding: 2px 4px; white-space: nowrap; }

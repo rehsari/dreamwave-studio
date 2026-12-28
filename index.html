@@ -256,8 +256,10 @@
             <div class="row"><label for="x-to">End of the animation part</label><output aria-live="off" id="x-to-o"></output><input type="range" id="x-to" min="0" max="100" step="0.5" value="100"></div>
             <p class="hint">Drag to see each pose. For a smooth loop, end on a pose that matches the start.</p>
           </div>
-          <div class="row"><label for="x-rate">Preview speed</label>
+          <div class="row"><label for="x-rate">Playback speed</label>
             <select id="x-rate"><option value="4">4 per second</option><option value="8" selected>8 per second</option><option value="12">12 per second</option><option value="true">As animated</option></select></div>
+          <label class="toggle" for="x-engine">Add files for game engines<input type="checkbox" id="x-engine"></label>
+          <p class="hint" id="engine-hint" hidden>Saves a .zip with the picture, a file Godot opens as it is, and a data file for Phaser and other tools. <a href="https://github.com/rehsari/dreamwave-studio/blob/main/docs/sprite-sheets.md" target="_blank" rel="noopener">How to use them</a></p>
           <div id="sheet-preview" hidden>
             <div class="sheet-play"><canvas id="sheet-play" role="img" width="8" height="8"></canvas></div>
             <p class="hint" id="sheet-facts"></p>

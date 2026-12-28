@@ -57,6 +57,8 @@ import { createHistory } from './state/history.js';
 import { DEFAULTS, EXTENSION, describe, resolve, packProject, unpackProject, fileName } from './state/project.js';
 import { SPRITE_COLORS } from './engine/sprite-colors.js';
 import { packSheet, fitCells, cleanClips, nextClip, rowsOf, nameTag, MAX_CLIPS } from './io/sheet.js';
+import { asepriteJson, godotFrames } from './io/engine-files.js';
+import { writeZip } from './io/zip.js';
 import { putLook, getLook, presetOf } from './state/look.js';
 import * as store from './state/autosave.js';
 import { toGLB, packGLTF, extOf, baseName } from './io/gltf-pack.js';
@@ -1356,7 +1358,9 @@ async function renderSheet() {
   if (!sheet) { toast('The model is out of view, so there is nothing to put on a sheet'); return null; }
   sheet.canvas = document.createElement('canvas'); sheet.canvas.width = sheet.w; sheet.canvas.height = sheet.h;
   sheet.canvas.getContext('2d').putImageData(new ImageData(sheet.data, sheet.w, sheet.h), 0, 0);
-  sheet.dirs = dirs; sheet.clips = list.map(c => ({ frames: c.frames, dur: c.act ? c.len : 0 }));
+  sheet.dirs = dirs; sheet.clips = list.map(c => ({ name: c.name.trim() || animName(c.act ? c.anim : -1), frames: c.frames, dur: c.act ? c.len : 0 }));
+  const seen = camera.position.clone().sub(controls.target);
+  sheet.angle = Math.atan2(seen.x, seen.z) - S.rotY * Math.PI / 180;      // an oriented model faces +z
   return sheet;
 }
 // The animations on the sheet. The controls below the list always show, and change, the one at `clipAt`;
@@ -1373,7 +1377,8 @@ function clipLabel(c) {
 }
 function syncClips() {
   const several = clips.length > 1, dirs = +$('x-dirs').value;
-  $('clip-list').hidden = $('clip-name-row').hidden = $('b-clip-del').hidden = !several;
+  $('clip-list').hidden = $('b-clip-del').hidden = !several;
+  $('clip-name-row').hidden = !several && !$('x-engine').checked;     // engines find an animation by its name
   $('b-clip-add').disabled = clips.length >= MAX_CLIPS || !actions.length;
   // Radio buttons rather than a list box, because Safari paints its own pale selection in those.
   const focused = $('x-clips').contains(document.activeElement);
@@ -1389,6 +1394,7 @@ function syncClips() {
   if (several) $('x-clips').scrollTop = Math.min(chosen.offsetTop, Math.max($('x-clips').scrollTop, chosen.offsetTop + chosen.offsetHeight - $('x-clips').clientHeight));
   $('x-clip-name').placeholder = clipLabel({ ...clips[clipAt], name: '' });
   $('x-anim').value = S.anim; $('x-frames').disabled = S.anim < 0;
+  $('engine-hint').hidden = !$('x-engine').checked;
   syncRange();
 }
 function showClip(i) {
@@ -1420,6 +1426,7 @@ $('x-anim').addEventListener('change', e => chooseAnim(+e.target.value));
 $('x-clips').addEventListener('change', e => { showClip(+e.target.value); touch(); });
 $('x-clip-name').addEventListener('input', () => { keepClip(); touch(); });
 for (const id of ['x-dirs', 'x-frames', 'x-from', 'x-to']) $(id).addEventListener('change', keepClip);
+$('x-engine').addEventListener('change', syncClips);
 $('b-clip-add').addEventListener('click', () => {
   clips.push(nextClip(clips, clipAt, actions.length)); showClip(clips.length - 1);
   say(`Added ${clipLabel(clips[clipAt])}, ${clips.length} animations on this sheet`); touch(); redoPreview();
@@ -1459,13 +1466,20 @@ $('b-sheet').addEventListener('click', async () => {
   let blob = await new Promise(r => sheet.canvas.toBlob(r, 'image/png'));
   if (!blob) { toast('That sheet is too large for this browser. Try fewer animations, directions or frames', 6000); return; }
   if ($('x-look').checked) blob = await putLook(blob, S).catch(() => blob);
-  await saveFile(`DreamWave_Studio-sheet-${[nameTag(clips.map(c => c.name.trim() || c.anim < ownAnims ? c : { ...c, name: animName(c.anim) })), ''].filter((t, i) => t || i).join('-')}${sheet.cols}x${sheet.rows}-cells-${sheet.cellW}x${sheet.cellH}.png`, blob);
+  const name = `DreamWave_Studio-sheet-${[nameTag(clips.map(c => c.name.trim() || c.anim < ownAnims ? c : { ...c, name: animName(c.anim) })), ''].filter((t, i) => t || i).join('-')}${sheet.cols}x${sheet.rows}-cells-${sheet.cellW}x${sheet.cellH}`;
+  if ($('x-engine').checked) {            // in one file, so a browser can't rename one of them and break the link
+    const text = (t) => new Blob([t], { type: 'text/plain' }), timed = { ...sheet, clips: sheet.clips.map(c => ({ ...c, fps: sheetRate(c) })) };
+    blob = await writeZip(new Map([[name + '.png', blob], [name + '.json', text(asepriteJson(timed, name + '.png'))], [name + '.tres', text(godotFrames(timed, name + '.png'))]]));
+  }
+  await saveFile(name + ($('x-engine').checked ? '.zip' : '.png'), blob);
   if (sheet.cut) toast('Saved, but ' + CUT_OFF);
 });
 
 // The preview plays that same sheet the way a game would step through it: every direction at once, of
 // the animation chosen in the list.
 let preview = null;
+// Frames per second, in the preview and in the files for game engines.
+const sheetRate = ({ frames, dur }) => $('x-rate').value === 'true' ? (dur ? frames / dur : 1) : +$('x-rate').value;
 const SHEET_KEYS = ['speed', 'eyes', 'machineAmt', 'customPal', ...Object.keys(S).filter(k => k.startsWith('sprite')), ...TRANSFORM_KEYS, 'flipX', 'turnY', 'upright'];
 // What the sheet was made from. An auto-rotating camera never stands still, so it doesn't count.
 const sheetSource = () => JSON.stringify([model && model.uuid, $('x-shape').value, clips.map(c => actions[c.anim] ? actions[c.anim].getClip().uuid : ''), SHEET_KEYS.map(k => S[k]),
@@ -1503,9 +1517,9 @@ function playPreview(now) {
     }
   }
   const { sheet } = p, cv = $('sheet-play'), wide = cv.parentElement.clientWidth; if (!wide) return;      // folded away
-  const at = Math.min(clipAt, sheet.clips.length - 1), { frames, dur } = sheet.clips[at];
+  const at = Math.min(clipAt, sheet.clips.length - 1), { frames } = sheet.clips[at];
   if (at !== p.at) { p.at = at; p.start = now; p.shown = -1; previewFacts(); }
-  const rate = $('x-rate').value === 'true' ? (dur ? frames / dur : 1) : +$('x-rate').value;
+  const rate = sheetRate(sheet.clips[at]);
   const frame = Math.floor(Math.max(0, now - p.start) / 1000 * rate) % frames, dpr = window.devicePixelRatio || 1, fit = wide + '@' + dpr;
   if (frame === p.shown && fit === p.fit) return;
   p.shown = frame;
@@ -1900,7 +1914,7 @@ rack.addEventListener('click', e => {
 transform.addEventListener('mouseUp', () => markChange('gizmo'));
 
 /* ---------- projects ---------- */
-const EXPORT_IDS = ['x-shape', 'x-size', 'x-transp', 'x-look', 'x-gif', 'x-fps', 'x-loop', 'x-dirs', 'x-frames', 'x-from', 'x-to', 'x-rate'];
+const EXPORT_IDS = ['x-shape', 'x-size', 'x-transp', 'x-look', 'x-gif', 'x-fps', 'x-loop', 'x-dirs', 'x-frames', 'x-from', 'x-to', 'x-rate', 'x-engine'];
 const SAMPLE = CFG.model || 'model.glb';
 const SAMPLE_EYES = { box: [1891, 1514, 66, 199], of: [2048, 2048], stages: 2 };   // assets/glitter-eyes.png
 const PENDING = 'DreamWave_Studio.pending', OPENING = 'DreamWave_Studio.opening';
