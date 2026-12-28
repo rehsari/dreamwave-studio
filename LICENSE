@@ -9,8 +9,8 @@ licenses and are listed in section 3.
 1. SOURCE CODE - MIT License
 ================================================================================
 
-Applies to: index.html, startup.js, and every other source file in this
-repository, except the artwork listed in section 2.
+Applies to: index.html, everything in src/, and every other source file in
+this repository, except the artwork listed in section 2.
 
 Copyright (c) 2026 Rafael C Sanchez
 
@@ -40,6 +40,9 @@ SOFTWARE.
 Applies to:
 
     model.glb                     the 3D character "Glitter"
+    assets/glitter-eyes.png       her eye pictures, used for blinking
+    assets/social.png             renders of Glitter, for link previews
+    docs/looks.gif                renders of Glitter, for the README
     assets/dreamwave-studio.svg   the DreamWave_Studio logo
     DreamwaveIcon.png             the application icon
     assets/icon-32.png            resized from the application icon

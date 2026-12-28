@@ -1171,16 +1171,7 @@ stage.addEventListener('drop', e => {
 });
 
 /* ---------- saving files ---------- */
-// Inside Claude the page asks the viewer to save through the platform; anywhere else it is a normal download.
-const downloadsP = (window.claude && window.claude.use) ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
-async function saveFile(filename, blob) {
-  const dl = await downloadsP;
-  if (dl) {
-    try { await dl.save({ filename, data: blob }); toast('Saved ' + filename); }
-    catch (e) { if (e && e.code !== 'declined') toast('Could not save: ' + (e.message || e.code)); }
-    return;
-  }
-  if (window.claude) { toast('Saving files isn’t available in this view'); return; }
+function saveFile(filename, blob) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   toast('Saved ' + filename);
